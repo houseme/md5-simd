@@ -32,11 +32,10 @@ wrapping `u64` byte count. `Md5` and `Md5State` use the same state machine.
 Snapshot finalization copies only chaining state into the framing operation;
 it leaves the stream available for further writes.
 
-Digest 0.11 supplies its own partial-block buffer. `Md5Core` uses the chaining
-state and complete-block count from `Raw`; its internal partial buffer stays
-empty. Finalization passes the outer tail directly to shared framing. It does
-not mutate the core to absorb the tail. This removes a second buffer transition
-and the previously unreachable partial-buffer update fallback.
+Digest 0.11 supplies its own partial-block buffer. `Md5Core` stores only the
+chaining state and complete-block byte count. Finalization passes the outer tail
+directly to shared framing without mutating the core to absorb it. The native
+and Digest APIs share compression and framing, without duplicating tail storage.
 
 `frame::build_final_blocks` alone appends `0x80`, zeros, and the little-endian
 bit length modulo 2^64. A tail of 0–55 bytes uses one final block; 56–63 uses two.

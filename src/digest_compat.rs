@@ -1,12 +1,12 @@
 //! RustCrypto `digest` 0.11 compatibility (feature = `"digest"`).
 //!
-//! Wraps the shared [`crate::core::Raw`] state machine so Digest call sites
-//! use the same compressor/padding as [`crate::Md5`].
+//! Uses the same compressor and padding as [`crate::Md5`], while the Digest
+//! wrapper owns the partial-block buffer.
 
 use core::fmt;
 
 use crate::backend;
-use crate::core::Raw;
+use crate::consts::STATE_INIT;
 use digest::block_api::{
     AlgorithmName, Block, BlockSizeUser, Buffer, BufferKindUser, Eager, FixedOutputCore,
     OutputSizeUser, Reset, UpdateCore,
@@ -17,13 +17,17 @@ use digest::{HashMarker, Output};
 /// Core MD5 state for the Digest trait wrapper.
 #[derive(Clone)]
 pub struct Md5Core {
-    raw: Raw,
+    state: [u32; 4],
+    count: u64,
 }
 
 impl Default for Md5Core {
     #[inline]
     fn default() -> Self {
-        Self { raw: Raw::new() }
+        Self {
+            state: STATE_INIT,
+            count: 0,
+        }
     }
 }
 
@@ -44,10 +48,9 @@ impl OutputSizeUser for Md5Core {
 impl UpdateCore for Md5Core {
     #[inline]
     fn update_blocks(&mut self, blocks: &[Block<Self>]) {
-        debug_assert_eq!(self.raw.buf_len, 0);
         let data = Block::<Self>::slice_as_flattened(blocks);
-        backend::compress_blocks(&mut self.raw.state, data);
-        self.raw.count = self.raw.count.wrapping_add(data.len() as u64);
+        backend::compress_blocks(&mut self.state, data);
+        self.count = self.count.wrapping_add(data.len() as u64);
     }
 }
 
@@ -56,8 +59,8 @@ impl FixedOutputCore for Md5Core {
     fn finalize_fixed_core(&mut self, buffer: &mut Buffer<Self>, out: &mut Output<Self>) {
         let tail = buffer.get_data();
         let digest = crate::frame::finalize_with(
-            self.raw.state,
-            self.raw.count.wrapping_add(tail.len() as u64),
+            self.state,
+            self.count.wrapping_add(tail.len() as u64),
             tail,
             backend::compress_block,
         );
@@ -68,7 +71,7 @@ impl FixedOutputCore for Md5Core {
 impl Reset for Md5Core {
     #[inline]
     fn reset(&mut self) {
-        self.raw.reset();
+        *self = Self::default();
     }
 }
 
@@ -89,3 +92,37 @@ digest::buffer_fixed!(
     pub struct Md5(Md5Core);
     impl: BaseFixedTraits AlgorithmName Default Clone HashMarker Reset FixedOutputReset;
 );
+
+#[cfg(test)]
+mod tests {
+    use super::Md5;
+    use digest::Digest;
+
+    #[test]
+    fn clones_can_diverge_with_complete_and_buffered_blocks() {
+        let prefix = [0xa5; 65];
+        let first_tail = [0x17; 63];
+        let second_tail = [0x38; 64];
+        let mut first = Md5::new();
+        Digest::update(&mut first, prefix);
+        let mut second = first.clone();
+
+        Digest::update(&mut first, first_tail);
+        Digest::update(&mut second, second_tail);
+
+        assert_eq!(
+            first.finalize(),
+            ::md5::Md5::new()
+                .chain_update(prefix)
+                .chain_update(first_tail)
+                .finalize()
+        );
+        assert_eq!(
+            second.finalize(),
+            ::md5::Md5::new()
+                .chain_update(prefix)
+                .chain_update(second_tail)
+                .finalize()
+        );
+    }
+}

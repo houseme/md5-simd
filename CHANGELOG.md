@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Changed
+
+- Remove the unused native tail buffer from the Digest adapter. On the validated
+  aarch64 host, `Md5Core` shrinks from 96 to 24 bytes and `DigestMd5` from 160 to
+  88 bytes while retaining shared compression, framing, and clone/reset behavior.
+
 ### Fixed
 
 - Retain native state clearing after the last use of a hasher with volatile
