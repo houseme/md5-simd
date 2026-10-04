@@ -1,0 +1,364 @@
+{
+  "date": "2026-10-04",
+  "baseline_revision": "57051bfc25e136ced96067dfaddc5723e78aa31a",
+  "target": "aarch64-apple-darwin",
+  "rustc": "1.99.0",
+  "features": [
+    "std",
+    "opt",
+    "digest",
+    "simd"
+  ],
+  "build": "Release, thin LTO, one codegen unit; same benchmark definitions in both source snapshots; immutable executables",
+  "configuration": {
+    "rounds": 3,
+    "samples": 20,
+    "measurement_seconds": 2,
+    "warmup_seconds": 0.5,
+    "cooldown_seconds": 0.5,
+    "drift_limit": 0.03,
+    "max_guard_slowdown": 0.03
+  },
+  "resource_check": "Active Rust compilation was sampled every two seconds. Interrupted attempts were excluded; each retained workload completed without observed compilation. Other desktop activity was not isolated.",
+  "discarded_attempts": "An initial campaign observed concurrent external Rust compilation and was stopped. Follow-up attempts stopped by compiler detection were also excluded; no ratios from those attempts are used here.",
+  "runs": [
+    {
+      "name": "scattered_small",
+      "cell_medians_ns": {
+        "A1": 1626.2553622372864,
+        "B1": 1538.9413033034186,
+        "B2": 1560.8208305471971,
+        "A2": 1587.747741479142
+      },
+      "baseline_drift": 0.02367870486537138,
+      "candidate_variation": 0.0142172590967653,
+      "limit": 0.03,
+      "accepted": true,
+      "baseline_over_candidate": 1.0368547536658559,
+      "round_medians_ns": {
+        "A1": [
+          1630.013936351188,
+          1626.2553622372864,
+          1614.810529789066
+        ],
+        "B1": [
+          1548.321259043903,
+          1538.9413033034186,
+          1536.2095155101601
+        ],
+        "B2": [
+          1592.4078457896517,
+          1560.8208305471971,
+          1538.410137871802
+        ],
+        "A2": [
+          1581.2056528245416,
+          1587.747741479142,
+          1658.6292846473302
+        ]
+      },
+      "resource_checks": 20,
+      "compile_interference": false
+    },
+    {
+      "name": "adjacent_then_scattered",
+      "resource_checks": 20,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 4656.531461224809,
+        "B1": 4315.421604616287,
+        "B2": 4301.332668231612,
+        "A2": 4359.596485047753
+      },
+      "baseline_drift": 0.06376741543564135,
+      "candidate_variation": 0.0032647879339539054,
+      "limit": 0.03,
+      "accepted": false,
+      "round_medians_ns": {
+        "A1": [
+          4656.531461224809,
+          4832.247057198709,
+          4629.317356349984
+        ],
+        "B1": [
+          4304.430993015287,
+          4315.421604616287,
+          4351.072654462243
+        ],
+        "B2": [
+          4306.104294336119,
+          4301.332668231612,
+          4300.401649683419
+        ],
+        "A2": [
+          4359.596485047753,
+          4373.603040697674,
+          4341.601923968475
+        ]
+      }
+    },
+    {
+      "name": "over_capacity",
+      "resource_checks": 19,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 5622.542148409432,
+        "B1": 5530.999489581457,
+        "B2": 5524.210792489222,
+        "A2": 5766.2558943089425
+      },
+      "baseline_drift": 0.02556027898166402,
+      "candidate_variation": 0.0012273906560691383,
+      "limit": 0.03,
+      "accepted": true,
+      "baseline_over_candidate": 1.030174709674108,
+      "round_medians_ns": {
+        "A1": [
+          5622.542148409432,
+          5616.239063749001,
+          5639.897267819163
+        ],
+        "B1": [
+          5530.999489581457,
+          5688.17350923662,
+          5524.461306449477
+        ],
+        "B2": [
+          5524.210792489222,
+          5525.508249852681,
+          5523.091345839062
+        ],
+        "A2": [
+          5696.898276671361,
+          5766.2558943089425,
+          5813.484506897262
+        ]
+      }
+    },
+    {
+      "name": "scalar_short",
+      "resource_checks": 18,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 1882.2223498623944,
+        "B1": 1916.287792560367,
+        "B2": 1934.0971763679445,
+        "A2": 1885.4762828985174
+      },
+      "baseline_drift": 0.0017287718618159698,
+      "candidate_variation": 0.009293689536988614,
+      "limit": 0.03,
+      "accepted": true,
+      "baseline_over_candidate": 0.9785251768759076,
+      "round_medians_ns": {
+        "A1": [
+          1882.2223498623944,
+          1870.6831185898614,
+          1930.8138536155202
+        ],
+        "B1": [
+          1916.287792560367,
+          1898.9927391742194,
+          1926.5839369861642
+        ],
+        "B2": [
+          1934.0971763679445,
+          1909.7834777437988,
+          1941.5559777730537
+        ],
+        "A2": [
+          1885.4762828985174,
+          1892.1579631448212,
+          1878.769980512498
+        ]
+      }
+    },
+    {
+      "name": "already_grouped",
+      "resource_checks": 20,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 1922.941481463396,
+        "B1": 1916.3636916342411,
+        "B2": 1586.444111570248,
+        "A2": 1480.77567822937
+      },
+      "baseline_drift": 0.22994241244280056,
+      "candidate_variation": 0.17215916869237047,
+      "limit": 0.03,
+      "accepted": false,
+      "round_medians_ns": {
+        "A1": [
+          1922.941481463396,
+          1866.9752777777778,
+          2124.9605664706405
+        ],
+        "B1": [
+          1916.3636916342411,
+          1939.4431365108276,
+          1868.987019275322
+        ],
+        "B2": [
+          1832.9327938808374,
+          1586.444111570248,
+          1482.1602146939317
+        ],
+        "A2": [
+          1480.77567822937,
+          1485.6965553177106,
+          1480.095615759673
+        ]
+      }
+    },
+    {
+      "name": "distinct_lengths",
+      "resource_checks": 18,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 9596.927464788732,
+        "B1": 9531.862578837896,
+        "B2": 9561.426831026529,
+        "A2": 9619.889522821577
+      },
+      "baseline_drift": 0.002392646825464917,
+      "candidate_variation": 0.0031016238373253735,
+      "limit": 0.03,
+      "accepted": true,
+      "baseline_over_candidate": 1.006469685505425,
+      "round_medians_ns": {
+        "A1": [
+          9596.927464788732,
+          9581.111345618494,
+          9601.808450669796
+        ],
+        "B1": [
+          9528.523822539117,
+          9557.341750462321,
+          9531.862578837896
+        ],
+        "B2": [
+          9561.426831026529,
+          9610.23074572127,
+          9556.8485487748
+        ],
+        "A2": [
+          9594.133274489857,
+          9651.4810313786,
+          9619.889522821577
+        ]
+      }
+    },
+    {
+      "name": "below_crossover",
+      "resource_checks": 19,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 733.9548471805908,
+        "B1": 775.6406063098086,
+        "B2": 774.7778048646571,
+        "A2": 776.5230504685753
+      },
+      "baseline_drift": 0.05799839520306427,
+      "candidate_variation": 0.0011123727124813243,
+      "limit": 0.03,
+      "accepted": false,
+      "round_medians_ns": {
+        "A1": [
+          733.9548471805908,
+          730.7753489904404,
+          772.0083490475799
+        ],
+        "B1": [
+          775.6406063098086,
+          774.7282496092785,
+          777.41409125931
+        ],
+        "B2": [
+          772.480915027056,
+          784.9964480637616,
+          774.7778048646571
+        ],
+        "A2": [
+          773.0228474250434,
+          776.5230504685753,
+          778.0267952986555
+        ]
+      }
+    },
+    {
+      "name": "ordinary_equal",
+      "resource_checks": 19,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 3006.1460263195613,
+        "B1": 3015.6877952270165,
+        "B2": 2989.9922143285658,
+        "A2": 2976.9647920084994
+      },
+      "baseline_drift": 0.009707191219446076,
+      "candidate_variation": 0.008520636963521122,
+      "limit": 0.03,
+      "accepted": true,
+      "baseline_over_candidate": 0.9962420256837508,
+      "round_medians_ns": {
+        "A1": [
+          3010.7041037522604,
+          3003.4985970446623,
+          3006.1460263195613
+        ],
+        "B1": [
+          3016.275510769718,
+          3015.6877952270165,
+          3009.565242616034
+        ],
+        "B2": [
+          3002.532849336545,
+          2978.552813889444,
+          2989.9922143285658
+        ],
+        "A2": [
+          2976.9647920084994,
+          2968.0254452276595,
+          2980.007435615578
+        ]
+      }
+    },
+    {
+      "name": "grouped_large",
+      "resource_checks": 22,
+      "compile_interference": false,
+      "cell_medians_ns": {
+        "A1": 2964572.9125,
+        "B1": 3141628.416666667,
+        "B2": 3154088.760416667,
+        "A2": 3269542.543859649
+      },
+      "baseline_drift": 0.1028713546135962,
+      "candidate_variation": 0.003966205450617988,
+      "limit": 0.03,
+      "accepted": false,
+      "round_medians_ns": {
+        "A1": [
+          2916234.6916666664,
+          3081148.40625,
+          2964572.9125
+        ],
+        "B1": [
+          3141628.416666667,
+          4397073.666025641,
+          3089535.7041666666
+        ],
+        "B2": [
+          3080962.7924107146,
+          3154088.760416667,
+          4378684.948801743
+        ],
+        "A2": [
+          3874177.779166667,
+          3260423.362348178,
+          3269542.543859649
+        ]
+      }
+    }
+  ]
+}

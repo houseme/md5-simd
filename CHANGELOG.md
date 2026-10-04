@@ -4,6 +4,14 @@
 
 ### Performance
 
+- Consolidate adjacent and grouped batches behind one SIMD scheduler and shared
+  equal-run executor. Remove repeated sorting-eligibility scans and recursive
+  dispatcher entry, retain bounded scratch and scalar tails, and stop the
+  allocation-free preflight as soon as regrouping could help. Compared with the
+  preceding implementation, stable aarch64 scattered workloads measured about
+  3-4% faster; stable guard workloads stayed within the 3% regression limit.
+  Retain inconclusive measurements separately from performance claims.
+
 - Reduce grouped hashing from three full-batch heap allocations to one index
   allocation with bounded stack scratch, reusing the existing SIMD crossover
   policy. Skip sorting when SIMD is unavailable, messages are all too short, or

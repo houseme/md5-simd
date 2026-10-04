@@ -550,3 +550,55 @@ and `finalize_many` still execute scalar streams; a true incremental SIMD
 scheduler would require separate design, correctness, and native-host evidence.
 The retained scalar and SIMD compression schedules should only change after
 profiling identifies a bottleneck and before/after measurements pass the gates.
+
+## Scheduler consolidation review (2026-10-04)
+
+A second review found avoidable layering in grouped dispatch: the engine planned
+batches, scanned sorted runs for eligibility, then re-entered ordinary dispatch
+to rediscover the same runs and choose the same batches. The grouped API now
+delegates to the SIMD scheduler. Both entry points share one equal-run executor
+and its scalar-tail policy; grouping only sorts indices, gathers bounded
+chunks, and scatters results. The allocation-free preflight stops as soon as
+its decision cannot change. The sorted eligibility pass and dispatcher re-entry
+are removed, and the batch cap/crossover details are private to SIMD.
+
+The zeroize fix, compact Digest state, conditional benchmark registration, and
+ABBA validation remain direct changes with one implementation each. No new
+compression kernel, padding builder, public API, or default feature is added.
+
+Before/after comparison uses commit `57051bf` as the baseline, the same benchmark
+definitions, immutable release executables, Rust 1.99.0, and default features.
+Each ABBA cell has three rounds of 20 samples, 2-second measurements, 0.5-second
+warm-up, and 0.5-second cooldown. Both stability limits remain 3%; the predeclared
+regression guard is 3% increased time for stable workloads.
+
+An initial campaign was interrupted after observing concurrent external Rust
+compilation. Its ratios are excluded. Retained runs sampled compiler activity
+every two seconds and completed without observed compilation; unrelated desktop
+activity was not isolated. Failed drift gates remain in the
+[round-level results](validation/2026-10-04-dispatch-refactor-abba.json) and support
+neither speedup nor regression attribution.
+
+| Workload | Before / after | A2 drift | B2 variation |
+| --- | ---: | ---: | ---: |
+| 32 scattered 64/128 B messages | 1.037x | 2.37% | 1.42% |
+| Adjacent plus scattered messages | not attributable | 6.38% | 0.33% |
+| 130 scattered 64/128 B messages | 1.030x | 2.56% | 0.12% |
+| 32 alternating 8/16 B messages | 0.979x | 0.17% | 0.93% |
+| Two adjacent runs of 16 messages | not attributable | 22.99% | 17.22% |
+| 67 distinct, unsorted lengths | 1.006x | 0.24% | 0.31% |
+| 6 x 32 B alternating with 6 x 48 B | not attributable | 5.80% | 0.11% |
+| Ordinary hash_many, 8 x 1 KiB | 0.996x | 0.97% | 0.85% |
+| Grouped large-object mix | not attributable | 10.29% | 0.40% |
+
+5 of nine workloads passed stability. Every accepted workload stayed within
+the 3% regression guard. Scattered and over-capacity groups improved by about
+3.7% and 3.0% on this host; the ordinary equal batch and distinct-length case
+remained near parity. The short scalar case took about 2.2% longer. These results
+justify the simpler scheduler for the measured cases, not a universal optimum
+or a native x86 performance claim.
+
+Correctness checks cover default, force-portable, no-default, std-only,
+simd/digest, pair-interleave, all features, release boundary/API/batch tests,
+and all targets. Both clippy profiles, rustdoc, examples, x86_64 and wasm
+cross-compilation passed. Cross-compilation does not execute those backends.

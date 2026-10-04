@@ -305,6 +305,14 @@ fn bench_grouped_scheduling(c: &mut Criterion) {
         ("over_capacity", alternating(130)),
         ("scalar_short", (0..32).map(|i| 8 + (i % 2) * 8).collect()),
         ("already_grouped", [vec![64; 16], vec![128; 16]].concat()),
+        (
+            "distinct_lengths",
+            (0..67).map(|i| 64 + (i * 31) % 67).collect(),
+        ),
+        (
+            "below_crossover",
+            (0..12).map(|i| 32 + (i % 2) * 16).collect(),
+        ),
     ];
     let engine = Md5Engine::new();
     let mut group = c.benchmark_group("grouped_scheduling");

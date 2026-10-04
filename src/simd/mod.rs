@@ -14,9 +14,13 @@
 
 use crate::backend;
 use crate::multibuf;
-pub(crate) const MAX_GROUPS: usize = 4;
+const MAX_GROUPS: usize = 4;
 
+#[cfg(feature = "std")]
+mod grouped;
 mod platform;
+#[cfg(feature = "std")]
+pub(crate) use grouped::hash_many_grouped_dispatch;
 #[cfg(all(
     feature = "simd",
     target_endian = "little",
@@ -118,7 +122,10 @@ pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
         inputs.len()
     );
 
-    let max = platform::lanes();
+    hash_many_with_lanes(inputs, outputs, platform::lanes());
+}
+
+fn hash_many_with_lanes(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) {
     if max <= 1 {
         multibuf::hash_many_dispatch(inputs, outputs);
         return;
@@ -132,23 +139,33 @@ pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
             run += 1;
         }
 
-        let mut done = 0usize;
-        while done < run {
-            let left = run - done;
-            let batch = pick_batch(left, max, len0);
-            if batch == 0 {
-                outputs[i + done] = backend::hash(inputs[i + done]);
-                done += 1;
-            } else {
-                platform::hash_equal_n(
-                    batch,
-                    &inputs[i + done..i + done + batch],
-                    &mut outputs[i + done..i + done + batch],
-                );
-                done += batch;
-            }
-        }
+        hash_equal_run(&inputs[i..i + run], &mut outputs[i..i + run], max);
         i += run;
+    }
+}
+
+/// Execute a nonempty equal-length run with a previously detected SIMD width.
+#[inline]
+fn hash_equal_run(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) {
+    debug_assert!(!inputs.is_empty());
+    debug_assert!(outputs.len() >= inputs.len());
+    let len = inputs[0].len();
+    let mut done = 0;
+    while done < inputs.len() {
+        let batch = pick_batch(inputs.len() - done, max, len);
+        if batch == 0 {
+            // A shorter remainder cannot cross a SIMD threshold either.
+            for (input, output) in inputs[done..].iter().zip(&mut outputs[done..]) {
+                *output = backend::hash(input);
+            }
+            break;
+        }
+        platform::hash_equal_n(
+            batch,
+            &inputs[done..done + batch],
+            &mut outputs[done..done + batch],
+        );
+        done += batch;
     }
 }
 
@@ -160,7 +177,7 @@ pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
 /// - `msg_len < 32`: gather never amortizes
 /// - `n = 4..7` and `msg_len < 64`: SIMD loses on aarch64 NEON8
 #[inline]
-pub(crate) fn pick_batch(left: usize, max: usize, msg_len: usize) -> usize {
+fn pick_batch(left: usize, max: usize, msg_len: usize) -> usize {
     if left < 4 || max < 4 || msg_len < 32 {
         return 0;
     }

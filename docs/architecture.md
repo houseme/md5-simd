@@ -63,13 +63,18 @@ does not enter this single-stream decision.
 
 `hash_many_dispatch` validates output capacity and groups adjacent equal-length
 inputs without allocation or reordering. The `std`-only `Md5Engine::hash_many_grouped`
-entry point is an explicit scheduler option: it sorts one temporary index vector
-by length, dispatches runs through fixed-size stack scratch space, and scatters
-results back to original order. It uses the same SIMD crossover policy as normal
-dispatch and skips sorting when SIMD is unavailable, messages are too short, or
-adjacent runs already cover the useful batches. A partial existing batch does
-not prevent regrouping the remaining scattered messages.
-`platform` chooses an available ISA.
+entry point delegates to `simd::grouped`, which sorts one temporary index vector
+by length, gathers bounded batches, and scatters results back to original order.
+Both entry points detect the SIMD width before scheduling and use the same
+`hash_equal_run` executor for SIMD batches and scalar tails. Grouped batches do
+not re-enter the public dispatcher or repeat equal-length detection. The group
+limit and crossover policy remain private to the SIMD module.
+
+Grouping skips sorting when SIMD is unavailable, messages are too short, or
+adjacent runs already cover the useful batches. The allocation-free preflight
+stops once regrouping could help; sorted runs are then processed in one pass.
+A partial existing batch does not prevent regrouping remaining scattered
+messages. `platform` chooses an available ISA.
 The same generic wide kernel is inlined into the x86 `target_feature` entries;
 removing that inlining can change AVX code generation significantly.
 
