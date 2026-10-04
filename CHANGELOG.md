@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Performance
+
+- Reduce grouped hashing from three full-batch heap allocations to one index
+  allocation with bounded stack scratch, reusing the existing SIMD crossover
+  policy. Skip sorting when SIMD is unavailable, messages are all too short, or
+  adjacent runs already cover the useful batches. Allow scattered messages to
+  benefit even when an adjacent SIMD run already exists.
+- Add grouped scheduling benchmarks that observe every output. Same-host
+  aarch64 ABBA measured 1.734x for the adjacent/scattered workload and 1.099x for
+  short scalar messages; other accepted workloads remained near parity. Large
+  object and force-portable timing remained unstable and support no speedup
+  claim. Retain all rounds and failed gates in the curated performance evidence.
+- Align architecture notes with the existing two-or-more-group NEON schedule;
+  compression kernels, public APIs, and default features are unchanged.
+
 ### Changed
 
 - Remove the unused native tail buffer from the Digest adapter. On the validated

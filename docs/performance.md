@@ -348,8 +348,9 @@ not a performance claim. Detailed sanitized data is in
   the next 1–2 blocks (aarch64 `prfm`, x86 `_mm_prefetch`).
 - `wide_step` G remains the xor identity (the add form regressed NEON8
   single-group codegen).
-- aarch64 `ngroups >= 3`: step interleave + gather pipeline. x86 and
-  `ngroups <= 2`: sequential per-group compress inside the fused kernel.
+- aarch64 `ngroups >= 2`: step interleave + gather pipeline. x86 uses
+  sequential per-group compression inside the fused kernel; single groups use
+  the tight gather/compress loop.
 - `pick_batch`: SIMD requires `msg_len >= 32`, and `msg_len >= 64` when
   `n < 8`.
 
@@ -489,3 +490,63 @@ batch throughput gains cannot be substituted for that evidence.
   new measurements.
 - Microbenchmarks do not establish application throughput, tail latency, or
   end-to-end behavior. Measure those in the consuming application.
+
+## Review follow-up (2026-10-04)
+
+The review keeps the compression kernels, public API, default features, and
+shared padding unchanged. `hash_many_grouped` now uses one index allocation
+instead of three full-batch allocations, plus bounded stack scratch space. It
+skips sorting when SIMD is unavailable, all messages are too short, or adjacent
+runs already cover the useful batches. One existing adjacent batch no longer
+hides unrelated scattered messages. Scratch batches use the existing
+SIMD crossover and maximum-group policy.
+
+The Digest core stores only chaining words and the byte count, removing unused
+tail storage already owned by the Digest wrapper. On this aarch64 build,
+`Md5Core` is 24 bytes instead of 96 and `DigestMd5` is 88 instead of 160. These
+are measured implementation sizes, not a stable layout or ABI guarantee.
+
+Before/after executables were built from the pre-review revision and the
+reviewed source with the same benchmark definitions, Rust 1.99.0, thin LTO, and
+one codegen unit. Benchmarks observe all outputs. Default and force-portable
+profiles were built separately and copied before timing. No builds or tests
+ran concurrently with the measurements. This remains a desktop-host comparison,
+not native x86 execution or deployment performance evidence.
+
+All cells use three rounds and 20 samples, with a predetermined 3% limit for
+both baseline drift and candidate variation. The first campaign used 1-second
+measurements, 0.5-second warm-up, and 0.25-second cooldown. Four workloads failed
+stability; all four were repeated with 3-second measurements, 1-second warm-up,
+and 0.5-second cooldown, with unchanged binaries and limits. The initial failed
+cells remain in the [complete results](validation/2026-10-04-review-abba.json)
+and support no speedup claim. The table uses the longer campaign for those four
+workloads; times are microseconds.
+
+| Workload | Before (us) | After (us) | Before / after | A2 drift | B2 variation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 32 scattered 64/128 B messages | 1.677 | 1.653 | 1.015x | 0.24% | 0.68% |
+| 4 adjacent 1 KiB + 32 scattered messages | 7.861 | 4.533 | 1.734x | 0.81% | 0.83% |
+| 130 scattered 64/128 B messages | 5.811 | 5.852 | 0.993x | 0.77% | 0.05% |
+| 32 alternating 8/16 B messages | 2.051 | 1.867 | 1.099x | 0.90% | 0.86% |
+| Two adjacent runs of 16 messages | 1.485 | 1.482 | 1.002x | 1.82% | 1.96% |
+| Reorderable large object mix | 2999.857 | 2921.670 | not attributable | 4.24% | 0.70% |
+| Digest 1 MiB / 4 KiB chunks | 1162.210 | 1144.010 | 1.016x | 2.44% | 0.63% |
+| One-shot 1 MiB guard | 1212.996 | 1215.591 | 0.998x | 2.88% | 2.95% |
+| 32 scattered 64/128 B messages (force-portable) | 5.936 | 5.443 | not attributable | 10.85% | 5.33% |
+
+Seven of the nine workloads passed stability after the extended campaign. The
+large object mix and force-portable scattered case remained unstable, so their
+timings support neither speedup nor regression attribution.
+
+The mixed adjacent/scattered workload and scalar-only short-message workload
+show the benefit of repairing grouping and bypassing unnecessary sorting.
+Near-unity ratios are performance parity, including the Digest streaming and
+single-stream guards; the Digest change is primarily a memory-footprint saving.
+No result here establishes an AVX2/AVX-512 improvement.
+
+Further work should measure reusable grouping scratch storage and coalescing
+scalar tails of otherwise eligible scattered runs. Incremental `update_many`
+and `finalize_many` still execute scalar streams; a true incremental SIMD
+scheduler would require separate design, correctness, and native-host evidence.
+The retained scalar and SIMD compression schedules should only change after
+profiling identifies a bottleneck and before/after measurements pass the gates.

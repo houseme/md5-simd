@@ -14,7 +14,7 @@
 
 use crate::backend;
 use crate::multibuf;
-const MAX_GROUPS: usize = 4;
+pub(crate) const MAX_GROUPS: usize = 4;
 
 mod platform;
 #[cfg(all(
@@ -160,7 +160,7 @@ pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
 /// - `msg_len < 32`: gather never amortizes
 /// - `n = 4..7` and `msg_len < 64`: SIMD loses on aarch64 NEON8
 #[inline]
-fn pick_batch(left: usize, max: usize, msg_len: usize) -> usize {
+pub(crate) fn pick_batch(left: usize, max: usize, msg_len: usize) -> usize {
     if left < 4 || max < 4 || msg_len < 32 {
         return 0;
     }

@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Fused groups: each block index gathers active groups, then compresses them.
-//! aarch64 NEON with 3+ groups interleaves 64-step chains and pipelines the
+//! aarch64 NEON with 2+ groups interleaves 64-step chains and pipelines the
 //! next gather; x86 keeps compress inside `#[target_feature]` (sequential).
 //!
 //! Compiled only alongside the enabled ISA adapters.
@@ -301,7 +301,7 @@ fn compress_groups_interleaved<W: Wide, const GROUPS: usize>(
 
 /// Whether multi-group full blocks should interleave 64-step chains.
 ///
-/// Measured: NEON8 benefits at `ngroups >= 3`; x86 AVX must keep every
+/// Measured: NEON8 benefits at `ngroups >= 2`; x86 AVX must keep every
 /// compress inside `#[target_feature]` entries, so it stays sequential.
 const fn prefer_group_interleave() -> bool {
     cfg!(all(target_arch = "aarch64", target_endian = "little"))
@@ -341,8 +341,8 @@ pub(crate) fn hash_equal_wide<W: Wide>(inputs: &[&[u8]], outputs: &mut [[u8; 16]
                 compress_wide::<W>(&mut states[0], &m);
             }
         } else if prefer_group_interleave() && ngroups >= 2 {
-            // aarch64 NEON only: share K broadcasts across groups, and for
-            // three or more groups also interleave chains + pipeline gather.
+            // aarch64 NEON only: share K broadcasts across groups, interleave
+            // chains, and pipeline the next block's gather.
             // SAFETY: block 0 is a complete 64-byte block in every lane.
             let mut cur = unsafe { gather_groups_at::<W>(inputs, 0, n, lanes, ngroups) };
             for bi in 0..nfull {
@@ -364,7 +364,7 @@ pub(crate) fn hash_equal_wide<W: Wide>(inputs: &[&[u8]], outputs: &mut [[u8; 16]
                 }
             }
         } else {
-            // Sequential per-group compress (all x86; also NEON ngroups<=2).
+            // Sequential per-group compress on x86.
             for bi in 0..nfull {
                 let start = bi * 64;
                 // SAFETY: start identifies a complete 64-byte input block.

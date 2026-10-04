@@ -262,7 +262,7 @@ fn bench_hash_many_schedules(c: &mut Criterion) {
             |b, inputs| {
                 b.iter(|| {
                     engine.hash_many(black_box(inputs), &mut outputs);
-                    black_box(outputs[0])
+                    black_box(&outputs);
                 })
             },
         );
@@ -274,7 +274,7 @@ fn bench_hash_many_schedules(c: &mut Criterion) {
                     for (input, output) in inputs.iter().zip(outputs.iter_mut()) {
                         *output = ref_md5(black_box(input));
                     }
-                    black_box(outputs[0])
+                    black_box(&outputs);
                 })
             },
         );
@@ -285,11 +285,44 @@ fn bench_hash_many_schedules(c: &mut Criterion) {
                 |b, inputs| {
                     b.iter(|| {
                         engine.hash_many_grouped(black_box(inputs), &mut outputs);
-                        black_box(outputs[0])
+                        black_box(&outputs);
                     })
                 },
             );
         }
+    }
+    group.finish();
+}
+
+fn bench_grouped_scheduling(c: &mut Criterion) {
+    let alternating =
+        |n| -> Vec<usize> { (0..n).map(|i| if i % 2 == 0 { 64 } else { 128 }).collect() };
+    let mut mixed = vec![1024; 4];
+    mixed.extend(alternating(32));
+    let cases = [
+        ("scattered_small", alternating(32)),
+        ("adjacent_then_scattered", mixed),
+        ("over_capacity", alternating(130)),
+        ("scalar_short", (0..32).map(|i| 8 + (i % 2) * 8).collect()),
+        ("already_grouped", [vec![64; 16], vec![128; 16]].concat()),
+    ];
+    let engine = Md5Engine::new();
+    let mut group = c.benchmark_group("grouped_scheduling");
+    for (name, lengths) in cases {
+        let storage: Vec<Vec<u8>> = lengths
+            .iter()
+            .enumerate()
+            .map(|(i, &len)| vec![i as u8; len])
+            .collect();
+        let inputs: Vec<&[u8]> = storage.iter().map(Vec::as_slice).collect();
+        let mut outputs = vec![[0u8; 16]; inputs.len()];
+        group.throughput(Throughput::Bytes(lengths.iter().sum::<usize>() as u64));
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                engine.hash_many_grouped(black_box(&inputs), &mut outputs);
+                black_box(&outputs);
+            });
+        });
     }
     group.finish();
 }
@@ -329,6 +362,7 @@ criterion_group!(
     bench_streaming,
     bench_hash_many,
     bench_hash_many_schedules,
+    bench_grouped_scheduling,
     bench_pair
 );
 #[cfg(feature = "digest")]

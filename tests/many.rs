@@ -185,3 +185,65 @@ fn grouped_batch_restores_original_order() {
         assert_eq!(*output, digest(input));
     }
 }
+
+#[cfg(feature = "std")]
+#[test]
+fn grouped_batch_covers_scratch_tails_and_scalar_fallbacks() {
+    run_with_large_stack(|| {
+        for count in [0, 3, 4, 7, 8, 33, 65] {
+            for lengths in [[0, 31], [32, 55], [56, 63], [64, 65], [119, 120]] {
+                let lengths: Vec<usize> = (0..count).flat_map(|_| lengths).collect();
+                assert_grouped_matches_oracle(&lengths);
+            }
+        }
+    });
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn grouped_batch_handles_adjacent_and_scattered_runs() {
+    run_with_large_stack(|| {
+        let lengths: Vec<usize> = core::iter::repeat_n(1024, 4)
+            .chain((0..65).flat_map(|_| [64, 128, 129]))
+            .chain([1, 7, 31, 32, 63])
+            .collect();
+        assert_grouped_matches_oracle(&lengths);
+        let distinct: Vec<usize> = (0..67).map(|i| 64 + (i * 31) % 67).collect();
+        assert_grouped_matches_oracle(&distinct);
+    });
+}
+
+#[cfg(feature = "std")]
+fn assert_grouped_matches_oracle(lengths: &[usize]) {
+    use md5::Digest;
+
+    let storage: Vec<Vec<u8>> = lengths
+        .iter()
+        .enumerate()
+        .map(|(lane, &len)| {
+            (0..=len)
+                .map(|offset| (lane as u8).wrapping_mul(37).wrapping_add(offset as u8))
+                .collect()
+        })
+        .collect();
+    let inputs: Vec<&[u8]> = storage.iter().map(|bytes| &bytes[1..]).collect();
+    let sentinel = [0xa5; 16];
+    let mut outputs = vec![sentinel; inputs.len() + 2];
+    Md5Engine::new().hash_many_grouped(&inputs, &mut outputs);
+    for (index, (input, output)) in inputs.iter().zip(&outputs).enumerate() {
+        assert_eq!(
+            output.as_slice(),
+            md5::Md5::digest(input).as_slice(),
+            "index={index}, len={}",
+            input.len()
+        );
+    }
+    assert_eq!(&outputs[inputs.len()..], &[sentinel; 2]);
+}
+
+#[cfg(feature = "std")]
+#[test]
+#[should_panic(expected = "outputs.len() (1) < inputs.len() (2)")]
+fn grouped_batch_rejects_short_outputs() {
+    Md5Engine::new().hash_many_grouped(&[b"a", b"b"], &mut [[0u8; 16]; 1]);
+}

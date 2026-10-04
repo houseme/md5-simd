@@ -63,19 +63,23 @@ does not enter this single-stream decision.
 
 `hash_many_dispatch` validates output capacity and groups adjacent equal-length
 inputs without allocation or reordering. The `std`-only `Md5Engine::hash_many_grouped`
-entry point is an explicit scheduler option: it sorts temporary indices by
-length, dispatches grouped runs, and scatters results back to original order.
+entry point is an explicit scheduler option: it sorts one temporary index vector
+by length, dispatches runs through fixed-size stack scratch space, and scatters
+results back to original order. It uses the same SIMD crossover policy as normal
+dispatch and skips sorting when SIMD is unavailable, messages are too short, or
+adjacent runs already cover the useful batches. A partial existing batch does
+not prevent regrouping the remaining scattered messages.
 `platform` chooses an available ISA.
 The same generic wide kernel is inlined into the x86 `target_feature` entries;
 removing that inlining can change AVX code generation significantly.
 
 A wide call handles at most four SIMD groups. Full blocks gather active groups
-then compress them. On little-endian aarch64, runs with **3+ groups** advance
+then compress them. On little-endian aarch64, runs with **2+ groups** advance
 the 64-step chains with instruction-level step interleaving and pipeline the
 next block's gather behind the current compress. x86 keeps compresses inside
 `#[target_feature]` entries and uses sequential per-group compress (measured
-faster than an out-of-line interleaved helper). Single- and two-group shapes
-use the tight gather→compress loop on all SIMD targets.
+faster than an out-of-line interleaved helper). Single-group shapes use the
+tight gather→compress loop on all SIMD targets.
 
 NEON8 uses two four-lane vectors and shares its transpose and rotate operations
 with NEON4. AVX-512 gather uses AVX2 transposes plus AVX-512F inserts. Unused lanes
