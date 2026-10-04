@@ -172,6 +172,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Compile benchmarks
         run: cargo bench --locked --bench throughput --no-run
+      - name: Check benchmark feature profiles
+        run: |
+          cargo check --locked --bench throughput --no-default-features --features std
+          cargo check --locked --bench throughput --no-default-features --features std,force-portable
+          cargo check --locked --bench throughput --no-default-features --features std,opt
       - name: Run examples
         run: |
           cargo run --locked --example basic

@@ -15,6 +15,11 @@
   buffer, independent clones, and reset/reuse without expanding the documented
   best-effort clearing guarantee.
 
+### Validation
+
+- Make Digest benchmarks conditional on the `digest` feature and compile the
+  std-only, std/portable, and std/optimized benchmark profiles in CI.
+
 ## 0.2.0 — 2026-09-20
 
 ### Performance follow-up

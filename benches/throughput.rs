@@ -13,7 +13,9 @@
 //! ```
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use md5_simd::{DigestMd5, Md5, Md5Engine, backend_name, digest};
+#[cfg(feature = "digest")]
+use md5_simd::DigestMd5;
+use md5_simd::{Md5, Md5Engine, backend_name, digest};
 use std::hint::black_box;
 
 fn ref_md5(data: &[u8]) -> [u8; 16] {
@@ -80,6 +82,7 @@ fn bench_streaming(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(feature = "digest")]
 fn bench_digest_streaming(c: &mut Criterion) {
     use md5_simd::Digest as _;
     let mut group = c.benchmark_group("digest_streaming_4k_chunks");
@@ -324,9 +327,13 @@ criterion_group!(
     benches,
     bench_oneshot,
     bench_streaming,
-    bench_digest_streaming,
     bench_hash_many,
     bench_hash_many_schedules,
     bench_pair
 );
+#[cfg(feature = "digest")]
+criterion_group!(digest_benches, bench_digest_streaming);
+#[cfg(feature = "digest")]
+criterion_main!(benches, digest_benches);
+#[cfg(not(feature = "digest"))]
 criterion_main!(benches);
