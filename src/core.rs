@@ -169,10 +169,37 @@ impl Raw {
     /// Best-effort scrub of hasher material.
     #[inline]
     pub fn zeroize(&mut self) {
-        self.state = [0; 4];
-        self.buf = [0u8; 64];
-        self.buf_len = 0;
-        self.count = 0;
+        // Volatile writes keep the scrub even when this state is no longer read.
+        // SAFETY: each pointer comes from an exclusive, aligned reference to a
+        // live field, and zero is valid for every field's integer/array type.
+        unsafe {
+            core::ptr::write_volatile(&mut self.state, [0; 4]);
+            core::ptr::write_volatile(&mut self.buf, [0u8; 64]);
+            core::ptr::write_volatile(&mut self.buf_len, 0);
+            core::ptr::write_volatile(&mut self.count, 0);
+        }
         core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Raw;
+
+    #[test]
+    fn zeroize_clears_state_and_the_entire_buffer() {
+        let mut raw = Raw {
+            state: [u32::MAX; 4],
+            buf: [0xa5; 64],
+            buf_len: 3,
+            count: 67,
+        };
+
+        raw.zeroize();
+
+        assert_eq!(raw.state, [0; 4]);
+        assert_eq!(raw.buf, [0; 64]);
+        assert_eq!(raw.buf_len, 0);
+        assert_eq!(raw.count, 0);
     }
 }

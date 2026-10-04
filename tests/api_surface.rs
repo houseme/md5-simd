@@ -1,12 +1,10 @@
 //! Public API contracts: Write / chain_update / digest_reader / hazmat / hex batch.
 
 use md5_simd::{
-    BLOCK_SIZE, DIGEST_LEN, STATE_INIT, available_backends, backend_name, digest, digest_hex,
+    BLOCK_SIZE, DIGEST_LEN, Md5, STATE_INIT, available_backends, backend_name, digest, digest_hex,
     digest_opt_scalar, digest_portable, hazmat, hex_encode,
 };
 
-#[cfg(any(feature = "std", feature = "zeroize"))]
-use md5_simd::Md5;
 #[cfg(feature = "std")]
 use md5_simd::Md5Engine;
 
@@ -141,11 +139,17 @@ fn write_and_reader_surface() {
     assert_eq!(hex_encode(&chained), hex_encode(&digest(&payload)));
 }
 
-#[cfg(feature = "zeroize")]
 #[test]
-fn zeroize_feature_drop_compiles() {
+fn manually_zeroized_hasher_can_be_reset_and_reused() {
     let mut h = Md5::new();
-    h.update(b"abc");
+    h.update(&[0xa5; 67]);
+    let snapshot = h.clone();
     h.zeroize();
     assert_eq!(h.bytes_hashed(), 0);
+    assert_eq!(snapshot.finalize(), digest(&[0xa5; 67]));
+
+    h.reset();
+    assert_eq!(h.finalize_snapshot(), digest(b""));
+    h.update(b"reuse after clearing");
+    assert_eq!(h.finalize(), digest(b"reuse after clearing"));
 }

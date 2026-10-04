@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Retain native state clearing after the last use of a hasher with volatile
+  writes, including the optional `zeroize` drop path. Cover the full stale
+  buffer, independent clones, and reset/reuse without expanding the documented
+  best-effort clearing guarantee.
+
 ## 0.2.0 — 2026-09-20
 
 ### Performance follow-up
