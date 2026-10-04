@@ -20,6 +20,10 @@
 - Make Digest benchmarks conditional on the `digest` feature and compile the
   std-only, std/portable, and std/optimized benchmark profiles in CI.
 
+- Reject missing, malformed, nonpositive, nonfinite, or overflowing ABBA
+  estimates, clear stale acceptance markers on revalidation, and exercise
+  measurement guard failures in CI.
+
 ## 0.2.0 — 2026-09-20
 
 ### Performance follow-up

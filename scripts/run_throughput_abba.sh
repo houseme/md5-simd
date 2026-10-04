@@ -10,6 +10,7 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 crate_dir=$(cd "$1" && pwd)
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cargo_bin=${CARGO_BIN:-cargo}
 rounds=${ABBA_ROUNDS:-3}
 samples=${ABBA_SAMPLES:-20}
@@ -115,30 +116,5 @@ for cell in A1 B1 B2 A2; do
   done
 done
 
-python3 - "$artifact_dir" "$rounds" "$drift_limit" <<'PY'
-import json, pathlib, statistics, sys
-root, rounds, limit = pathlib.Path(sys.argv[1]), int(sys.argv[2]), float(sys.argv[3])
-if rounds < 1 or not 0 < limit < 1:
-    raise SystemExit('rounds must be positive; drift limit must be between 0 and 1')
-cells = {}
-for cell in ('A1', 'B1', 'B2', 'A2'):
-    values = []
-    for round in range(1, rounds + 1):
-        files = list((root / f'{cell}-{round}').glob('**/new/estimates.json'))
-        if len(files) != 1:
-            raise SystemExit(f'{cell}-{round}: expected one result, found {len(files)}')
-        values.append(json.loads(files[0].read_text())['median']['point_estimate'])
-    cells[cell] = statistics.median(values)
-drift = abs(cells['A2'] / cells['A1'] - 1)
-variation = abs(cells['B2'] / cells['B1'] - 1)
-summary = dict(cell_medians_ns=cells, baseline_drift=drift, candidate_variation=variation,
-               limit=limit, accepted=drift <= limit and variation <= limit)
-if summary['accepted']:
-    summary['baseline_over_candidate'] = statistics.mean([cells['A1'], cells['A2']]) / statistics.mean([cells['B1'], cells['B2']])
-(root / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
-print(json.dumps(summary, indent=2))
-if not summary['accepted']:
-    raise SystemExit('ABBA stability gate failed; do not attribute a speedup')
-(root / 'complete').touch()
-PY
+python3 "$script_dir/summarize_abba.py" "$artifact_dir" "$rounds" "$drift_limit"
 printf 'artifacts=%s\n' "$artifact_dir"

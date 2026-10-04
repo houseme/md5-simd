@@ -38,6 +38,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - name: Release metadata guard tests
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+      - name: Benchmark measurement guard tests
+        run: python3 -m unittest discover -s scripts -p "test_*.py" -v
 
   test:
     name: Tests (${{ matrix.os }})
