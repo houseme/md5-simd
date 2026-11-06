@@ -214,6 +214,25 @@ fn grouped_batch_handles_adjacent_and_scattered_runs() {
 }
 
 #[cfg(feature = "std")]
+#[test]
+fn grouped_batch_combines_tails_after_full_batches() {
+    run_with_large_stack(|| {
+        let capacity = md5_simd::runtime_lanes().max(4) * 4;
+        for tail in 1..8 {
+            for sizes in [[32, 48], [64, 128], [119, 120], [1024, 2048]] {
+                let lengths: Vec<usize> = (0..4)
+                    .flat_map(|_| {
+                        core::iter::repeat_n(sizes[0], capacity + tail)
+                            .chain(core::iter::repeat_n(sizes[1], 8))
+                    })
+                    .collect();
+                assert_grouped_matches_oracle(&lengths);
+            }
+        }
+    });
+}
+
+#[cfg(feature = "std")]
 fn assert_grouped_matches_oracle(lengths: &[usize]) {
     use md5::Digest;
 

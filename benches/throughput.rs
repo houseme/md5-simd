@@ -116,7 +116,7 @@ fn bench_hash_many_n<const N: usize>(c: &mut Criterion) {
     let active = format!("md5-simd[{}]", backend_name());
     let mut group = c.benchmark_group(format!("hash_many_equal_{N}"));
     let engine = Md5Engine::new();
-    for &len in &[64usize, 1024, 64 * 1024, 1024 * 1024] {
+    for &len in &[55usize, 56, 64, 65, 1024, 64 * 1024, 1024 * 1024] {
         let storage: Vec<Vec<u8>> = (0..N)
             .map(|lane| {
                 pattern(len)
@@ -295,6 +295,7 @@ fn bench_hash_many_schedules(c: &mut Criterion) {
 }
 
 fn bench_grouped_scheduling(c: &mut Criterion) {
+    let engine = Md5Engine::new();
     let alternating =
         |n| -> Vec<usize> { (0..n).map(|i| if i % 2 == 0 { 64 } else { 128 }).collect() };
     let mut mixed = vec![1024; 4];
@@ -303,6 +304,15 @@ fn bench_grouped_scheduling(c: &mut Criterion) {
         ("scattered_small", alternating(32)),
         ("adjacent_then_scattered", mixed),
         ("over_capacity", alternating(130)),
+        (
+            "scattered_batch_tails",
+            (0..4)
+                .flat_map(|_| {
+                    core::iter::repeat_n(1024, engine.lanes() * 4 + 1)
+                        .chain(core::iter::repeat_n(2048, 4))
+                })
+                .collect(),
+        ),
         ("scalar_short", (0..32).map(|i| 8 + (i % 2) * 8).collect()),
         ("already_grouped", [vec![64; 16], vec![128; 16]].concat()),
         (
@@ -314,7 +324,6 @@ fn bench_grouped_scheduling(c: &mut Criterion) {
             (0..12).map(|i| 32 + (i % 2) * 16).collect(),
         ),
     ];
-    let engine = Md5Engine::new();
     let mut group = c.benchmark_group("grouped_scheduling");
     for (name, lengths) in cases {
         let storage: Vec<Vec<u8>> = lengths

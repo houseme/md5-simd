@@ -51,7 +51,8 @@ pub(crate) unsafe fn transpose8(r: [__m256i; 8]) -> [__m256i; 8] {
 /// Gather one 64-byte block from up to 8 lane pointers using transpose.
 ///
 /// # Safety
-/// AVX2; `ptrs[0..n]` readable for 64 bytes.
+/// AVX2 must be available. `1 <= n <= LANES`, `ptrs.len() >= n`, and each
+/// pointer in `ptrs[0..n]` must be readable for 64 bytes, with any alignment.
 #[inline(always)]
 unsafe fn gather_avx2(ptrs: &[*const u8], n: usize) -> [__m256i; 16] {
     unsafe {

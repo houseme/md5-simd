@@ -73,8 +73,9 @@ limit and crossover policy remain private to the SIMD module.
 Grouping skips sorting when SIMD is unavailable, messages are too short, or
 adjacent runs already cover the useful batches. The allocation-free preflight
 stops once regrouping could help; sorted runs are then processed in one pass.
-A partial existing batch does not prevent regrouping remaining scattered
-messages. `platform` chooses an available ISA.
+The preflight accounts for scalar remainders after complete maximum-size batches,
+so scattered tails can reach a SIMD crossover when combined. `platform` chooses
+an available ISA.
 The same generic wide kernel is inlined into the x86 `target_feature` entries;
 removing that inlining can change AVX code generation significantly.
 

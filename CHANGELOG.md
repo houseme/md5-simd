@@ -4,6 +4,11 @@
 
 ### Performance
 
+- Account for scalar remainders after full SIMD batches when deciding whether
+  grouping can help. Repeated over-capacity runs can combine their tails into
+  additional SIMD batches. Add scheduling regression and padding-boundary
+  benchmark coverage.
+
 - Consolidate adjacent and grouped batches behind one SIMD scheduler and shared
   equal-run executor. Remove repeated sorting-eligibility scans and recursive
   dispatcher entry, retain bounded scratch and scalar tails, and stop the

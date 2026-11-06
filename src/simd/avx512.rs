@@ -16,7 +16,8 @@ pub struct Avx512;
 /// Gather 16 lane blocks using 8-wide transposes + ZMM insert.
 ///
 /// # Safety
-/// AVX-512F (+ AVX2 for the 256-bit transpose helpers).
+/// AVX-512F and AVX2 must be available. `1 <= n <= LANES`, `ptrs.len() >= n`,
+/// and each pointer in `ptrs[0..n]` must be readable for 64 bytes, with any alignment.
 #[inline(always)]
 unsafe fn gather_avx512(ptrs: &[*const u8], n: usize) -> [__m512i; 16] {
     unsafe {

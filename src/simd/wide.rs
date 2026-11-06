@@ -40,7 +40,8 @@ pub(crate) trait Wide {
     /// Unused lanes reuse the last valid pointer.
     ///
     /// # Safety
-    /// `ptrs[0..n]` each point to ≥64 readable bytes.
+    /// The adapter's ISA must be available. `1 <= n <= LANES`, `ptrs.len() >= n`,
+    /// and `ptrs[0..n]` each point to at least 64 readable bytes.
     unsafe fn gather_block(ptrs: &[*const u8], n: usize) -> [Self::V; 16];
 }
 

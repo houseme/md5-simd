@@ -26,7 +26,8 @@ pub(super) unsafe fn transpose4(r: [uint32x4_t; 4]) -> [uint32x4_t; 4] {
 }
 
 /// # Safety
-/// Each `ptrs[0..n]` readable for 64 bytes.
+/// NEON must be available. `1 <= n <= LANES`, `ptrs.len() >= n`, and each
+/// pointer in `ptrs[0..n]` must be readable for 64 bytes, with any alignment.
 #[inline(always)]
 unsafe fn gather_neon4(ptrs: &[*const u8], n: usize) -> [uint32x4_t; 16] {
     unsafe {

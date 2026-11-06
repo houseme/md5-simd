@@ -130,6 +130,9 @@ pub fn digest_hex(data: &[u8]) -> String {
 }
 
 /// Encode every input byte as two lowercase hexadecimal characters.
+///
+/// # Panics
+/// Panics if the encoded length overflows or exceeds the maximum allocation size.
 pub fn hex_encode(bytes: &[u8]) -> String {
     let len = bytes.len().checked_mul(2).expect("hex length overflow");
     let mut buf = alloc::vec![0u8; len];

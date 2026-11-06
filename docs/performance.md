@@ -3,6 +3,48 @@
 Performance depends on the CPU, compiler, message size, and batch shape.
 Ratios below use **baseline time / candidate time**; a value above 1 means faster.
 
+## Scalar-tail scheduling review (2026-11-07)
+
+Review covered streaming state and snapshots, shared padding, Digest integration,
+scalar and SIMD dispatch, pointer bounds, feature selection, tests, benchmarks,
+and package configuration. The confirmed scheduling omission was in grouped
+preflight. A run exceeding `lanes * MAX_GROUPS` could leave a scalar remainder,
+while preflight classified the entire run using its original length. Repeated
+non-adjacent runs could therefore skip grouping even when their tails together
+reached the SIMD crossover.
+
+Preflight now checks the remainder after full batches. A focused regression
+failed against the original implementation and passes with the fix for lane
+widths 4, 8, and 16. Public-entry differential tests exercise tails 1–7, short
+messages, padding boundaries, unaligned input, original output order, and spare
+output sentinels. The benchmark `grouped_scheduling/scattered_batch_tails`
+captures the affected shape.
+
+Correctness and build validation passed on aarch64 macOS with Rust 1.99.1.
+The [validation record](validation/2026-11-07-review.json) lists the feature,
+release, lint, documentation, cross-compilation, and package checks. x86_64 and
+wasm results cover compilation only.
+
+Before/after benchmark executables use baseline `dfcda06` and the candidate with
+identical benchmark definitions, default features, thin LTO, and one codegen unit.
+The planned ABBA campaign uses three rounds per cell, 20 samples, 2-second
+measurements, 0.5-second warm-up and cooldown, and 3% limits for both baseline
+drift and candidate variation. The stable-workload regression limit is 3%
+increased latency.
+
+Performance validation is **blocked by concurrent compilation**. External Rust
+compilation interrupted the first attempt, after which measurement was deferred
+at the maintainer's request. On resumption, the stored benchmark definitions and
+candidate scheduling implementation matched the current source. Repeated process
+checks continued to find active external Rust and C compilation, preventing the
+required 30-second quiet window. The resumed campaign collected zero formal
+ABBA cells. Throughput and regression acceptance require an idle-host rerun with
+the same immutable executables and predetermined gates.
+Exploratory rotate and padding candidates were withdrawn after preliminary
+screens and provide no accepted performance evidence. Local immutable executables,
+source snapshots, logs, and the monitored runner are retained under
+`target/review-2026-11-07` for continuation.
+
 ## Backend configuration
 
 Defaults are `std,opt,digest,simd`. x86_64 single streams use scalar assembly;

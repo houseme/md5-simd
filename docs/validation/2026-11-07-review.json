@@ -1,0 +1,365 @@
+{
+  "date": "2026-11-07",
+  "baseline_revision": "dfcda06",
+  "toolchain": "rustc 1.99.1",
+  "host_target": "aarch64-apple-darwin",
+  "review_scope": [
+    "streaming state and snapshots",
+    "shared RFC padding and length wrapping",
+    "Digest 0.11 integration",
+    "scalar and SIMD dispatch",
+    "unsafe input and output bounds",
+    "feature combinations",
+    "tests and benchmark barriers",
+    "package configuration and third-party notices"
+  ],
+  "finding": {
+    "severity": "minor",
+    "area": "grouped SIMD scheduling",
+    "trigger": "Repeated non-adjacent runs leave scalar remainders after maximum-size SIMD batches.",
+    "fix": "Evaluate grouping eligibility using the remainder after complete batches.",
+    "reproduction": "full_batches_do_not_hide_scalar_tails fails on the baseline and passes on the candidate."
+  },
+  "checks": [
+    {
+      "name": "portable",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--features",
+        "force-portable"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "minimal",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "std",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "std"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "simd_digest",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "simd,digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "all",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--all-features"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "opt",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "std,opt"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "simd",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "std,simd"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "digest",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "zeroize",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "zeroize"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "accelerated_zeroize",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--features",
+        "zeroize"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "pair",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "std,pair-interleave"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "legacy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "--no-default-features",
+        "--features",
+        "std,backend-fast-md5"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "fmt",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--",
+        "--check"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "clippy_default",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "clippy_all",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--all-targets",
+        "--all-features",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "clippy_nostd",
+      "command": [
+        "cargo",
+        "clippy",
+        "--locked",
+        "--lib",
+        "--no-default-features",
+        "--features",
+        "opt,simd,digest,zeroize",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "x86",
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "--target",
+        "x86_64-apple-darwin",
+        "--features",
+        "opt,simd,digest"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "wasm",
+      "command": [
+        "cargo",
+        "check",
+        "--locked",
+        "--target",
+        "wasm32-unknown-unknown",
+        "--no-default-features",
+        "--features",
+        "opt,simd,digest,zeroize"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "etag",
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "--example",
+        "etag_stream"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "profile",
+      "command": [
+        "cargo",
+        "run",
+        "--locked",
+        "--release",
+        "--example",
+        "checksum_profile"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "measurement_tests",
+      "command": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "release_tests",
+      "command": [
+        "python3.12",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        ".github/scripts",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0,
+      "note": "System Python 3.9 lacked tomllib. Re-run passed with installed Python 3.12, satisfying the documented Python 3.11+ requirement."
+    },
+    {
+      "name": "default",
+      "command": "cargo test --locked",
+      "exit_code": 0
+    },
+    {
+      "name": "release",
+      "command": "cargo test --locked --release --test many --test boundaries --test api_surface --test differential",
+      "exit_code": 0
+    },
+    {
+      "name": "doc-default",
+      "command": "cargo doc --locked --no-deps",
+      "exit_code": 0
+    },
+    {
+      "name": "doc-extended",
+      "command": "cargo doc --locked --no-deps --features zeroize,pair-interleave",
+      "exit_code": 0
+    },
+    {
+      "name": "doc-minimal",
+      "command": "cargo doc --locked --no-deps --no-default-features",
+      "exit_code": 0
+    }
+  ],
+  "package": {
+    "status": "passed",
+    "mode": "intentional local preview with --allow-dirty --offline",
+    "archive_inspected": true
+  },
+  "performance": {
+    "status": "blocked_by_concurrent_compilation",
+    "reason": "Resumed monitoring continued to observe external Rust and C compilation. No 30-second compilation-free window was obtained.",
+    "accepted_speedup": null,
+    "rounds_per_cell": 3,
+    "samples": 20,
+    "measurement_seconds": 2,
+    "warmup_seconds": 0.5,
+    "cooldown_seconds": 0.5,
+    "stability_limit": 0.03,
+    "stable_latency_regression_limit": 0.03,
+    "planned_workloads": [
+      "grouped_scheduling/scattered_batch_tails",
+      "grouped_scheduling/scattered_small",
+      "grouped_scheduling/over_capacity",
+      "grouped_scheduling/already_grouped",
+      "grouped_scheduling/scalar_short",
+      "oneshot 1 MiB",
+      "hash_many 8 x 1 KiB",
+      "hash_many 8 x 65 B"
+    ],
+    "withdrawn_experiments": [
+      "NEON shift-insert rotate",
+      "shared padding gather",
+      "broadcast block-aligned padding"
+    ],
+    "resumed_attempt": {
+      "date": "2026-11-07",
+      "benchmark_definitions_match_current_source": true,
+      "candidate_scheduling_matches_current_source": true,
+      "formal_abba_cells_collected": 0,
+      "required_quiet_seconds": 30,
+      "runner_stopped": true
+    }
+  },
+  "execution_limits": [
+    "Native execution covered aarch64 macOS. x86_64 and wasm were cross-compiled.",
+    "Performance acceptance remains pending."
+  ]
+}

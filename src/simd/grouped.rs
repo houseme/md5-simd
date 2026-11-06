@@ -51,8 +51,11 @@ fn grouping_may_help(inputs: &[&[u8]], lanes: usize) -> bool {
         while end < inputs.len() && inputs[end].len() == len {
             end += 1;
         }
-        unbatched_candidate |=
-            pick_batch(end - start, lanes, len) == 0 && pick_batch(inputs.len(), lanes, len) != 0;
+        // Full batches can leave scalar tails that regrouping can combine.
+        let remainder = (end - start) % (lanes * MAX_GROUPS);
+        unbatched_candidate |= remainder != 0
+            && pick_batch(remainder, lanes, len) == 0
+            && pick_batch(inputs.len(), lanes, len) != 0;
         if end < inputs.len() {
             ascending &= len < inputs[end].len();
             descending &= len > inputs[end].len();
@@ -80,6 +83,26 @@ mod tests {
             &large, &large, &large, &large, &a, &b, &a, &b, &a, &b, &a, &b,
         ];
         assert!(grouping_may_help(&inputs, 8));
+    }
+
+    #[test]
+    fn full_batches_do_not_hide_scalar_tails() {
+        let a = [0u8; 64];
+        let b = [0u8; 128];
+        for lanes in [4, 8, 16] {
+            for tail in 1..4 {
+                let inputs: alloc::vec::Vec<&[u8]> = (0..4)
+                    .flat_map(|_| {
+                        core::iter::repeat_n(a.as_slice(), lanes * super::MAX_GROUPS + tail)
+                            .chain(core::iter::repeat_n(b.as_slice(), 4))
+                    })
+                    .collect();
+                assert!(
+                    grouping_may_help(&inputs, lanes),
+                    "lanes={lanes}, tail={tail}"
+                );
+            }
+        }
     }
 
     #[test]
