@@ -3,7 +3,49 @@
 Performance depends on the CPU, compiler, message size, and batch shape.
 Ratios below use **baseline time / candidate time**. A value above 1 means faster.
 
-## Streaming uploads
+## Live upload scheduling
+
+[PR #1](https://github.com/houseme/md5-simd/pull/1) was tested after merging.
+The A binary used `7860a01`, which already batches regular updates. B used
+the merge commit `d470784`. Both used the same native probe from B and the
+same lockfile. For each simulated upload, four updates rotate through
+different chunk sizes and stalls before a non-consuming snapshot. These are
+CPU measurements of the library. No network or object store was involved.
+
+| Streams | Maximum chunk | x86_64 | aarch64 |
+| ---: | ---: | ---: | ---: |
+| 8 | 4 KiB | 4.189× | 2.237× |
+| 16 | 4 KiB | 6.557× | 2.248× |
+| 32 | 4 KiB | 6.584× | 2.665× |
+| 16 | 64 KiB | 7.451× | 2.292× |
+
+The [full results](validation/2026-12-24-live-uploads.json) cover 12 cases
+on each of two new Shanghai Spot instances. Both builds used Rust 1.100.1,
+Linux musl, default features, release settings and the same one-vCPU
+instance types, host checks, CPU affinity and 3% limits described below.
+The binaries passed RustCrypto differential checks on both architectures.
+ARM ran three round medians per cell. To account for higher variation on
+the burstable x86 host, x86 ran nine per cell. Only the five unstable x86
+workloads were repeated with 21 per cell. Each round used 21 samples.
+
+Two x86 controls received a separate order check. The 32-stream lockstep
+case with 4 KiB chunks remained unstable after the extended run. For the
+16 × 1 KiB one-shot batch, the extended run showed a 7.3% latency increase
+(0.932×). The one-shot path was unchanged. On the same host, the same
+executables then ran six alternating ABBA/BAAB pairs per control. For each
+order, cell medians pool the corresponding round medians across all six
+cycles. The combined result pools both orders by binary and occurrence.
+
+| x86_64 control | ABBA | BAAB | Combined |
+| --- | ---: | ---: | ---: |
+| 16 × 1 KiB one-shot batch | 0.995× | 1.002× | 1.001× |
+| 32 streams, four 4 KiB chunks each | 1.158× | 1.157× | 1.157× |
+
+Both orders passed the stability limits. The one-shot slowdown did not
+reproduce. The conflicting measurements remain in the data, and no
+one-shot speedup is claimed.
+
+### Streaming upload benchmarks
 
 `update_many_{4,8,16,32}x1mib` in the Criterion suite compares batched and
 sequential updates of 1 MiB per stream. Both paths observe all final states.

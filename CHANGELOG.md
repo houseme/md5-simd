@@ -4,6 +4,12 @@
 
 ### Performance
 
+- [PR #1](https://github.com/houseme/md5-simd/pull/1) extends
+  `Md5Engine::update_many` to batch live uploads with unequal chunk sizes,
+  partial blocks and stalls. A window can use SIMD once four streams have
+  complete blocks. Regular chunks retain a direct path. No API changes or
+  heap allocations are required. Thanks to @reatang for the contribution.
+
 - Batch incremental updates and non-consuming snapshots across compatible
   streams. Share padding for block-aligned lanes with identical counts.
   Adjacent messages of 1–55 bytes can also use SIMD together. Scalar fallback,
@@ -49,6 +55,12 @@
   best-effort clearing guarantee.
 
 ### Validation
+
+- Add the `streaming_uploads` example, seven differential tests against
+  RustCrypto and incremental Criterion benchmarks that observe every lane.
+  The [post-merge Spot comparison](docs/performance.md#live-upload-scheduling)
+  measured 6.56× on x86_64 and 2.25× on aarch64 for 16 uneven streams with
+  chunks up to 4 KiB, relative to the pre-merge `7860a01` implementation.
 
 - Add a native benchmark and [x86_64 and aarch64 results](docs/performance.md)
   for 22 workloads per architecture. Compared with `abb6e84`, 16 independent
