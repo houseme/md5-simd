@@ -104,13 +104,17 @@ impl Md5Engine {
         backend::hash(input)
     }
 
-    /// Append one input per stream. Aligned runs of complete blocks can use SIMD.
+    /// Append `inputs[i]` to `states[i]` for independent streams.
+    ///
+    /// Inputs may have different lengths, including zero. With SIMD available,
+    /// four or more streams in a scheduling window can share complete blocks.
+    /// Partial blocks and small groups use the single-stream backend.
     ///
     /// # Panics
     /// Panics if `states.len() != inputs.len()`.
     #[inline]
     pub fn update_many(self, states: &mut [Md5State], inputs: &[&[u8]]) {
-        assert_eq!(states.len(), inputs.len());
+        assert_eq!(states.len(), inputs.len(), "states.len() != inputs.len()");
         simd::update_many(states, inputs);
     }
 

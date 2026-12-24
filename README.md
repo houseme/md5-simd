@@ -145,14 +145,33 @@ process up to four vector groups per kernel call. `runtime_lanes()` and
 or fall back. SIMD accelerates independent messages, not one message's sequential
 MD5 chain.
 
-`Md5State` is a copyable incremental state. For best throughput, pass at least
-eight adjacent streams to `Md5Engine::update_many` with equal-sized chunks
-that are multiples of 64 bytes. SIMD can process the complete blocks when
-each state starts with an empty buffer and each input has the same nonzero
-number of complete blocks. Each stream retains its own trailing bytes.
+### Streaming uploads
+
+Keep one `Md5State` per upload and pass the latest chunks to
+`Md5Engine::update_many` in the same order. Pass an empty slice when an upload
+has no new data. Each stream retains its own byte count and trailing bytes.
+
+```rust
+use md5_simd::{Md5Engine, Md5State, digest};
+
+let uploads = [[0x5a; 4096]; 8];
+let engine = Md5Engine::new();
+let mut states = [Md5State::new(); 8];
+for round in 0..4 {
+    let chunks = uploads.each_ref().map(|u| &u[round * 1024..(round + 1) * 1024]);
+    engine.update_many(&mut states, &chunks);
+}
+assert!(states.iter().all(|s| s.finalize() == digest(&uploads[0])));
+```
+
+For best throughput, supply block-aligned chunks to at least `engine.lanes()`
+streams. Within each scheduling window, four or more streams with complete
+blocks can use SIMD even when the remaining lengths differ.
 `finalize_many` can batch eight or more adjacent streams with equal tail
 sizes. Both `finalize_many` and `Md5State::finalize()` preserve the streams
-for further updates. All other shapes support scalar fallback.
+for further updates. Small groups and partial blocks use the single-stream
+backend. Run `cargo run --release --example streaming_uploads` for a complete
+example with stalls and upload retirement.
 
 ### Measured AArch64 batch results
 

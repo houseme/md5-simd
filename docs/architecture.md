@@ -112,12 +112,18 @@ write beyond its corresponding output slot.
 ## API limits
 
 `Batch` distinguishes one-shot output, mutable updates and read-only snapshots.
-All three enter the same ISA adapters and `hash_equal_wide`. For eight or more
-adjacent streams with empty buffers and the same positive full-block count,
-`update_many` packs their chaining words, compresses the common block range
-and writes back only active lanes. Counts advance modulo 2^64. Each leftover
-slice goes through the state’s normal update path. Buffered streams and small
-runs use that path for the entire input.
+All three enter the same ISA adapters and `hash_equal_wide`. Incremental
+windows span one group on x86_64 and up to four interleaved groups on
+aarch64. Four or more unbuffered streams with the same positive full-block
+count enter the kernel directly.
+
+For uneven windows, `update_window` first completes buffered blocks through
+the single-stream path. It compacts the streams with complete blocks into
+bounded stack arrays. Each SIMD round passes equal-sized prefixes to
+`Batch::Update`, using the shortest active block count. At least one lane
+runs out of complete blocks per round. The scheduler scatters the updated
+states to their original slots. With fewer than four active lanes it feeds
+remaining slices to the single-stream backend. Counts advance modulo 2^64.
 
 `finalize_many` groups adjacent states by buffered length. It packs copies of
 the chaining words and writes digests directly to the matching output range.

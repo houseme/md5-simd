@@ -3,6 +3,17 @@
 Performance depends on the CPU, compiler, message size, and batch shape.
 Ratios below use **baseline time / candidate time**. A value above 1 means faster.
 
+## Streaming uploads
+
+`update_many_{4,8,16,32}x1mib` in the Criterion suite compares batched and
+sequential updates of 1 MiB per stream. Both paths observe all final states.
+The [contributor measurements](validation/2026-09-21-update-many-abba.json)
+used an earlier implementation and a sequential reference. They predate
+the merged scheduler and the change to observe all lanes. For comparisons
+against the previous implementation, build both revisions with the same
+`benches/native.rs`. The `uploads` workloads rotate a stalled stream, a
+half-size chunk, two odd sizes and four complete chunks every eight lanes.
+
 ## Incremental and short-message SIMD on Spot instances (2026-12-24)
 
 The goal was a 2× improvement over `abb6e84` across a 22-workload suite.

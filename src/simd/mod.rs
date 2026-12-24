@@ -5,7 +5,7 @@
 //! wide.rs                            fused multi-buffer kernel
 //! neon / neon8 / avx2 / avx512       batch ISA adapters
 //! platform.rs                        CPUID + equal-length dispatch
-//! mod.rs                             hash_many scheduler
+//! mod.rs                             one-shot and incremental scheduling
 //! ```
 //!
 //! Single-stream uses `opt` on x86_64 (asm) and little-endian aarch64
@@ -182,32 +182,92 @@ enum Batch<'a> {
     Finalize(&'a [Md5State], &'a mut [[u8; 16]]),
 }
 
+// x86 executes groups sequentially. NEON interleaves up to four groups.
+const UPDATE_GROUPS: usize = if cfg!(target_arch = "x86_64") {
+    1
+} else {
+    MAX_GROUPS
+};
+
 pub(crate) fn update_many(states: &mut [Md5State], inputs: &[&[u8]]) {
     let lanes = platform::lanes();
-    let mut i = 0;
-    while lanes >= 8 && states.len() - i >= 8 {
-        let mut end = i + 1;
-        let blocks = inputs[i].len() / 64;
-        if blocks != 0 && states[i].raw.buf_len == 0 {
-            while end < states.len()
-                && end - i < lanes * MAX_GROUPS
-                && inputs[end].len() / 64 == blocks
-                && states[end].raw.buf_len == 0
-            {
-                end += 1;
-            }
+    if lanes < 4 || states.len() < 4 {
+        for (state, input) in states.iter_mut().zip(inputs) {
+            state.update(input);
         }
-        if end - i >= 8 {
-            platform::dispatch(Batch::Update(&mut states[i..end], &inputs[i..end]));
-        } else {
-            for (state, input) in states[i..end].iter_mut().zip(&inputs[i..end]) {
+        return;
+    }
+
+    let window = lanes * UPDATE_GROUPS;
+    for (states, inputs) in states.chunks_mut(window).zip(inputs.chunks(window)) {
+        let blocks = inputs[0].len() / 64;
+        if states.len() < 4 || inputs.iter().filter(|s| s.len() >= 64).take(4).count() < 4 {
+            for (state, input) in states.iter_mut().zip(inputs) {
                 state.update(input);
             }
+        } else if blocks != 0
+            && states
+                .iter()
+                .zip(inputs)
+                .all(|(state, input)| state.raw.buf_len == 0 && input.len() / 64 == blocks)
+        {
+            // No packing or indexing scratch on the common lockstep path.
+            platform::dispatch(Batch::Update(states, inputs));
+        } else {
+            update_window(states, inputs);
         }
-        i = end;
     }
-    for (state, input) in states[i..].iter_mut().zip(&inputs[i..]) {
-        state.update(input);
+}
+
+/// Complete partial blocks first, then compact live streams in each round.
+/// Every vector round exhausts the full blocks of at least one stream.
+fn update_window(states: &mut [Md5State], inputs: &[&[u8]]) {
+    const CAPACITY: usize = platform::COMPILE_MAX * UPDATE_GROUPS;
+    let mut rest: [&[u8]; CAPACITY] = [&[]; CAPACITY];
+    let rest = &mut rest[..states.len()];
+    for ((state, &input), slot) in states.iter_mut().zip(inputs).zip(rest.iter_mut()) {
+        let buffered = state.raw.buf_len as usize;
+        let head = if buffered == 0 {
+            0
+        } else {
+            (64 - buffered).min(input.len())
+        };
+        if head != 0 {
+            state.update(&input[..head]);
+        }
+        *slot = &input[head..];
+    }
+
+    let mut live = [0; CAPACITY];
+    let mut packed = [Md5State::new(); CAPACITY];
+    let mut blocks: [&[u8]; CAPACITY] = [&[]; CAPACITY];
+    loop {
+        let mut count = 0;
+        let mut common = usize::MAX;
+        for (i, input) in rest.iter().enumerate() {
+            if input.len() >= 64 {
+                live[count] = i;
+                count += 1;
+                common = common.min(input.len() / 64);
+            }
+        }
+        if count < 4 {
+            break;
+        }
+        let bytes = common * 64;
+        for (slot, &i) in live[..count].iter().enumerate() {
+            packed[slot] = states[i];
+            (blocks[slot], rest[i]) = rest[i].split_at(bytes);
+        }
+        platform::dispatch(Batch::Update(&mut packed[..count], &blocks[..count]));
+        for (slot, &i) in live[..count].iter().enumerate() {
+            states[i] = packed[slot];
+        }
+    }
+    for (state, input) in states.iter_mut().zip(rest) {
+        if !input.is_empty() {
+            state.update(input);
+        }
     }
 }
 

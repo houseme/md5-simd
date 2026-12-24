@@ -28,6 +28,23 @@ fn measure<T>(mut op: impl FnMut() -> T) {
     println!();
 }
 
+/// Rotate stalls, odd byte counts and complete chunks between the lanes.
+fn upload_rounds<'a>(inputs: &[&'a [u8]]) -> [Vec<&'a [u8]>; 4] {
+    std::array::from_fn(|round| {
+        inputs
+            .iter()
+            .enumerate()
+            .map(|(i, &data)| match (i + round) % 8 {
+                0 => &data[..0],
+                1 => &data[..data.len() / 2],
+                2 => &data[1..],
+                3 => &data[..data.len() - 17],
+                _ => data,
+            })
+            .collect()
+    })
+}
+
 fn main() {
     let engine = Md5Engine::new();
     let arg = std::env::args()
@@ -58,8 +75,11 @@ fn main() {
             for (input, hash) in short.iter().zip(&out) {
                 assert_eq!(hash.as_slice(), md5::Md5::digest(input).as_slice());
             }
-            for len in [16, 48, 64, 4096, 55, 1, 8, 1024, 120, 8, 0] {
-                let inputs: Vec<_> = storage.iter().map(|v| &v[1..1 + len]).collect();
+            let full: Vec<_> = storage.iter().map(|v| &v[1..]).collect();
+            let regular = [16, 48, 64, 4096, 55, 1, 8, 1024, 120, 8, 0]
+                .into_iter()
+                .map(|len| full.iter().map(|v| &v[..len]).collect::<Vec<_>>());
+            for inputs in regular.chain(upload_rounds(&full)) {
                 engine.hash_many(&inputs, &mut out);
                 for (i, input) in inputs.iter().enumerate() {
                     assert_eq!(out[i].as_slice(), md5::Md5::digest(input).as_slice());
@@ -127,14 +147,22 @@ fn main() {
                 black_box(&outputs);
             });
         }
-        "multi" => measure(|| {
-            states.fill(Md5State::new());
-            for _ in 0..4 {
-                engine.update_many(&mut states, black_box(&inputs));
-            }
-            engine.finalize_many(&states, &mut outputs);
-            black_box(&outputs);
-        }),
+        "multi" | "uploads" => {
+            let rounds = if fields[0] == "uploads" {
+                assert!(len >= 64, "uploads requires at least one complete block");
+                upload_rounds(&inputs)
+            } else {
+                std::array::from_fn(|_| inputs.clone())
+            };
+            measure(|| {
+                states.fill(Md5State::new());
+                for chunks in &rounds {
+                    engine.update_many(&mut states, black_box(chunks));
+                }
+                engine.finalize_many(&states, &mut outputs);
+                black_box(&outputs);
+            })
+        }
         _ => panic!("unknown workload"),
     }
 }
