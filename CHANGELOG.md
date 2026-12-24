@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-24
 
 ### Performance
 
@@ -49,6 +49,11 @@
   best-effort clearing guarantee.
 
 ### Validation
+
+- Add a native benchmark and [x86_64 and aarch64 results](docs/performance.md)
+  for 22 workloads per architecture. Compared with `abb6e84`, 16 independent
+  streams receiving four 4 KiB chunks each measured 9.29× on x86_64 and
+  2.85× on aarch64. Single-stream throughput stayed near baseline.
 
 - Make Digest benchmarks conditional on the `digest` feature and compile the
   std-only, std/portable, and std/optimized benchmark profiles in CI.

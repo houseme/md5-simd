@@ -23,7 +23,7 @@ Single-stream hashing and batch hashing use separate dispatch paths.
 
 ```toml
 [dependencies]
-md5-simd = "0.2"
+md5-simd = "0.3"
 ```
 
 The library import is `md5_simd`. Default features are `std`, `opt`, `digest`, and

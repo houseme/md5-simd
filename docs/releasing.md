@@ -1,13 +1,14 @@
 # Release guide
 
-The manifest identifies the current release as `0.2.0`.
+The manifest identifies the current release as `0.3.0`.
 Preparing or validating a package does not publish it.
 
 ## Toolchain and compatibility
 
-The crate uses edition 2024. Validation uses Rust 1.98.1; no minimum supported
-Rust version is declared. Do not infer an MSRV from the edition. Before promising
-an older toolchain, run the full applicable feature and target checks with it.
+The crate uses edition 2024. Version 0.3.0 was tested with Rust 1.100.1.
+No minimum supported Rust version is declared. Do not infer an MSRV from the
+edition. Before promising an older toolchain, run the full applicable feature
+and target checks with it.
 
 The default features are `std,opt,digest,simd`. Keep public documentation aligned
 with Cargo metadata. The legacy backend feature remains an alias for `opt`;
@@ -150,12 +151,12 @@ After preparing, committing, and reviewing a version, the release sequence is:
 
 ```bash
 # Example only: use the version actually recorded in Cargo.toml.
-git tag -a v0.2.0 -m 'Release v0.2.0'
-git push origin v0.2.0
-# The tag run validates and retains a candidate without uploading to crates.io.
-gh workflow run release.yml --ref v0.2.0 -f publish=false
+git tag -a v0.3.0 -m 'Release v0.3.0'
+git push origin v0.3.0
+# The tag push validates and retains the candidate. Optionally repeat the checks.
+gh workflow run release.yml --ref v0.3.0 -f publish=false
 # Only after deciding to publish and configuring the environment:
-gh workflow run release.yml --ref v0.2.0 -f publish=true
+gh workflow run release.yml --ref v0.3.0 -f publish=true
 ```
 
 Both candidate and publish jobs check out the triggering revision by SHA, so a
