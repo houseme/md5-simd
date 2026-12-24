@@ -4,6 +4,11 @@
 
 ### Performance
 
+- Batch incremental updates and non-consuming snapshots across compatible
+  streams. Share padding for block-aligned lanes with identical counts.
+  Adjacent messages of 1–55 bytes can also use SIMD together. Scalar fallback,
+  output order and feature defaults are preserved.
+
 - Account for scalar remainders after full SIMD batches when deciding whether
   grouping can help. Repeated over-capacity runs can combine their tails into
   additional SIMD batches. Add scheduling regression and padding-boundary

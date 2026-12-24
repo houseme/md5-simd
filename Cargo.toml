@@ -56,6 +56,11 @@ criterion = { version = "0.8.2", default-features = false, features = ["cargo_be
 proptest = "1"
 
 [[bench]]
+name = "native"
+harness = false
+required-features = ["std", "digest"]
+
+[[bench]]
 name = "throughput"
 harness = false
 required-features = ["std"]

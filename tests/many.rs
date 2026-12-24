@@ -266,3 +266,116 @@ fn assert_grouped_matches_oracle(lengths: &[usize]) {
 fn grouped_batch_rejects_short_outputs() {
     Md5Engine::new().hash_many_grouped(&[b"a", b"b"], &mut [[0u8; 16]; 1]);
 }
+
+#[test]
+fn incremental_batches_preserve_counts_tails_and_snapshots() {
+    run_with_large_stack(|| {
+        use md5::Digest;
+        let engine = Md5Engine::new();
+        for n in [0, 1, 7, 8, 9, 15, 16, 17, 24, 32, 33, 63, 64, 65, 129] {
+            let mut states = vec![Md5State::new(); n];
+            let mut reference = vec![md5::Md5::new(); n];
+            let mut counts = vec![0; n];
+            let mut out = vec![[0xa5; 16]; n + 2];
+            // Distinct chaining words and counts, including a buffered first lane.
+            for (i, state) in states.iter_mut().enumerate() {
+                let prefix = vec![i as u8; 64 * (i % 5) + usize::from(i == 0)];
+                state.update(&prefix);
+                reference[i].update(&prefix);
+                counts[i] = prefix.len() as u64;
+            }
+            for (round, len) in [1024, 55, 1, 7, 1, 4096, 0, 128, 191, 64]
+                .into_iter()
+                .enumerate()
+            {
+                let storage: Vec<Vec<u8>> = (0..n)
+                    .map(|i| {
+                        let extra = if round == 7 { i % 64 } else { 0 };
+                        (0..1 + len + extra)
+                            .map(|j| (i * 17 + j * 31 + round) as u8)
+                            .collect()
+                    })
+                    .collect();
+                let inputs: Vec<_> = storage.iter().map(|s| &s[1..]).collect();
+                engine.update_many(&mut states, &inputs);
+                for i in 0..n {
+                    reference[i].update(inputs[i]);
+                    counts[i] += inputs[i].len() as u64;
+                }
+                for _ in 0..2 {
+                    engine.finalize_many(&states, &mut out);
+                    for i in 0..n {
+                        assert_eq!(states[i].bytes_hashed(), counts[i]);
+                        assert_eq!(out[i], states[i].finalize());
+                        assert_eq!(
+                            out[i].as_slice(),
+                            reference[i].clone().finalize().as_slice(),
+                            "n={n} lane={i} round={round}"
+                        );
+                    }
+                    assert_eq!(&out[n..], &[[0xa5; 16]; 2]);
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn mixed_short_batches_encode_each_length() {
+    run_with_large_stack(|| {
+        use md5::Digest;
+        let storage: Vec<Vec<u8>> = (0..150)
+            .map(|i| {
+                let len = match i {
+                    34 => 0,
+                    68 => 56,
+                    101 => 64,
+                    _ => 1 + (i * 17) % 55,
+                };
+                vec![i as u8; len]
+            })
+            .collect();
+        let inputs: Vec<_> = storage.iter().map(Vec::as_slice).collect();
+        let mut out = vec![[0xa5; 16]; inputs.len() + 1];
+        let verify = |out: &[[u8; 16]]| {
+            for (message, hash) in inputs.iter().zip(out) {
+                assert_eq!(hash.as_slice(), md5::Md5::digest(message).as_slice());
+            }
+            assert_eq!(out[inputs.len()], [0xa5; 16]);
+        };
+        let engine = Md5Engine::new();
+        engine.hash_many(&inputs, &mut out);
+        verify(&out);
+        #[cfg(feature = "std")]
+        {
+            out.fill([0xa5; 16]);
+            engine.hash_many_grouped(&inputs, &mut out);
+            verify(&out);
+        }
+    });
+}
+
+#[test]
+fn incremental_shape_errors_leave_caller_storage_unchanged() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    let engine = Md5Engine::new();
+    let mut states = [Md5State::new(); 9];
+    let inputs = [[1_u8; 64]; 8];
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| {
+            engine.update_many(&mut states, &inputs.each_ref().map(|b| b.as_slice()));
+        }))
+        .is_err()
+    );
+    assert!(states.iter().all(Md5State::is_empty));
+
+    let mut out = [[0xa5; 16]; 8];
+    assert!(
+        catch_unwind(AssertUnwindSafe(|| {
+            engine.finalize_many(&states, &mut out);
+        }))
+        .is_err()
+    );
+    assert_eq!(out, [[0xa5; 16]; 8]);
+}

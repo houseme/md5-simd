@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{MAX_GROUPS, hash_equal_run, hash_many_with_lanes, pick_batch, platform};
+use super::{MAX_GROUPS, hash_equal_run, hash_many_with_lanes, pick_batch, platform, run_key};
 
 pub(crate) fn hash_many_grouped_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
     assert!(
@@ -18,11 +18,12 @@ pub(crate) fn hash_many_grouped_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 1
     }
 
     let mut order: Vec<usize> = (0..inputs.len()).collect();
-    order.sort_unstable_by_key(|&index| inputs[index].len());
+    let key = |&index: &usize| run_key(inputs[index].len());
+    order.sort_unstable_by_key(key);
     const CAPACITY: usize = platform::COMPILE_MAX * MAX_GROUPS;
     let mut batch_inputs: [&[u8]; CAPACITY] = [&[]; CAPACITY];
     let mut batch_outputs = [[0u8; 16]; CAPACITY];
-    for run in order.chunk_by(|&a, &b| inputs[a].len() == inputs[b].len()) {
+    for run in order.chunk_by(|a, b| key(a) == key(b)) {
         // Use the scheduler's maximum batch size, including its scalar tail.
         for indices in run.chunks(lanes * MAX_GROUPS) {
             let count = indices.len();
@@ -44,21 +45,27 @@ fn grouping_may_help(inputs: &[&[u8]], lanes: usize) -> bool {
     let mut ascending = true;
     let mut descending = true;
     let mut unbatched_candidate = false;
+    let mut short_count = 0;
     let mut start = 0;
     while start < inputs.len() {
-        let len = inputs[start].len();
+        let len = run_key(inputs[start].len());
         let mut end = start + 1;
-        while end < inputs.len() && inputs[end].len() == len {
+        while end < inputs.len() && run_key(inputs[end].len()) == len {
             end += 1;
         }
         // Full batches can leave scalar tails that regrouping can combine.
         let remainder = (end - start) % (lanes * MAX_GROUPS);
-        unbatched_candidate |= remainder != 0
-            && pick_batch(remainder, lanes, len) == 0
-            && pick_batch(inputs.len(), lanes, len) != 0;
+        if len == 55 && remainder < 8 {
+            short_count += remainder;
+            unbatched_candidate |= short_count >= 8;
+        } else {
+            unbatched_candidate |= remainder != 0
+                && pick_batch(remainder, lanes, len) == 0
+                && pick_batch(inputs.len(), lanes, len) != 0;
+        }
         if end < inputs.len() {
-            ascending &= len < inputs[end].len();
-            descending &= len > inputs[end].len();
+            ascending &= len < run_key(inputs[end].len());
+            descending &= len > run_key(inputs[end].len());
         }
         if unbatched_candidate && !ascending && !descending {
             return true;

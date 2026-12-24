@@ -9,9 +9,10 @@
 //! ```
 //!
 //! Single-stream uses `opt` on x86_64 (asm) and little-endian aarch64
-//! (fast-md5-adapted kernel); `hash_many` equal-length runs use fused SIMD
+//! (fast-md5-adapted kernel); compatible batch runs use fused SIMD
 //! groups (see `docs/performance.md`).
 
+use crate::Md5State;
 use crate::backend;
 use crate::multibuf;
 const MAX_GROUPS: usize = 4;
@@ -113,7 +114,7 @@ pub fn simd_name() -> &'static str {
     platform::name()
 }
 
-/// Hash adjacent equal-length runs using the configured SIMD selection policy.
+/// Hash adjacent runs using the configured SIMD selection policy.
 pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
     assert!(
         outputs.len() >= inputs.len(),
@@ -125,6 +126,12 @@ pub fn hash_many_dispatch(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
     hash_many_with_lanes(inputs, outputs, platform::lanes());
 }
 
+/// Nonempty messages that fit in one padded block can share a batch.
+#[inline]
+fn run_key(len: usize) -> usize {
+    if (1..=55).contains(&len) { 55 } else { len }
+}
+
 fn hash_many_with_lanes(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) {
     if max <= 1 {
         multibuf::hash_many_dispatch(inputs, outputs);
@@ -133,9 +140,9 @@ fn hash_many_with_lanes(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) 
 
     let mut i = 0;
     while i < inputs.len() {
-        let len0 = inputs[i].len();
+        let key = run_key(inputs[i].len());
         let mut run = 1usize;
-        while i + run < inputs.len() && inputs[i + run].len() == len0 {
+        while i + run < inputs.len() && run_key(inputs[i + run].len()) == key {
             run += 1;
         }
 
@@ -144,7 +151,7 @@ fn hash_many_with_lanes(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) 
     }
 }
 
-/// Execute a nonempty equal-length run with a previously detected SIMD width.
+/// Execute a nonempty run with a previously detected SIMD width.
 #[inline]
 fn hash_equal_run(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) {
     debug_assert!(!inputs.is_empty());
@@ -160,25 +167,78 @@ fn hash_equal_run(inputs: &[&[u8]], outputs: &mut [[u8; 16]], max: usize) {
             }
             break;
         }
-        platform::hash_equal_n(
-            batch,
+        platform::dispatch(Batch::Hash(
             &inputs[done..done + batch],
             &mut outputs[done..done + batch],
-        );
+        ));
         done += batch;
     }
 }
 
-/// Equal-run size handed to one fused `hash_equal_n` call.
+/// Work passed to a single ISA entry after checking the lane count.
+enum Batch<'a> {
+    Hash(&'a [&'a [u8]], &'a mut [[u8; 16]]),
+    Update(&'a mut [Md5State], &'a [&'a [u8]]),
+    Finalize(&'a [Md5State], &'a mut [[u8; 16]]),
+}
+
+pub(crate) fn update_many(states: &mut [Md5State], inputs: &[&[u8]]) {
+    let lanes = platform::lanes();
+    let mut i = 0;
+    while lanes >= 8 && states.len() - i >= 8 {
+        let mut end = i + 1;
+        let blocks = inputs[i].len() / 64;
+        if blocks != 0 && states[i].raw.buf_len == 0 {
+            while end < states.len()
+                && end - i < lanes * MAX_GROUPS
+                && inputs[end].len() / 64 == blocks
+                && states[end].raw.buf_len == 0
+            {
+                end += 1;
+            }
+        }
+        if end - i >= 8 {
+            platform::dispatch(Batch::Update(&mut states[i..end], &inputs[i..end]));
+        } else {
+            for (state, input) in states[i..end].iter_mut().zip(&inputs[i..end]) {
+                state.update(input);
+            }
+        }
+        i = end;
+    }
+    for (state, input) in states[i..].iter_mut().zip(&inputs[i..]) {
+        state.update(input);
+    }
+}
+
+pub(crate) fn finalize_many(states: &[Md5State], outputs: &mut [[u8; 16]]) {
+    let lanes = platform::lanes();
+    let mut i = 0;
+    for run in states.chunk_by(|a, b| a.raw.buf_len == b.raw.buf_len) {
+        for group in run.chunks(lanes * MAX_GROUPS) {
+            let out = &mut outputs[i..i + group.len()];
+            if lanes >= 8 && group.len() >= 8 {
+                platform::dispatch(Batch::Finalize(group, out));
+            } else {
+                for (state, output) in group.iter().zip(out) {
+                    *output = state.finalize();
+                }
+            }
+            i += group.len();
+        }
+    }
+}
+
+/// Equal-run size handed to one fused SIMD call.
 ///
 /// `0` → sequential `backend::hash` (inherits `opt`).
 ///
 /// Measured crossovers (aarch64 NEON + x86 AVX probe):
-/// - `msg_len < 32`: gather never amortizes
+/// - Empty messages have a constant digest.
 /// - `n = 4..7` and `msg_len < 64`: SIMD loses on aarch64 NEON8
 #[inline]
 fn pick_batch(left: usize, max: usize, msg_len: usize) -> usize {
-    if left < 4 || max < 4 || msg_len < 32 {
+    if left < 4 || max < 4 || msg_len == 0 {
         return 0;
     }
     if left < 8 && msg_len < 64 {
@@ -203,9 +263,28 @@ mod tests {
     }
 
     #[test]
+    fn incremental_counts_wrap_independently() {
+        let mut states = [Md5State::new(); 9];
+        states[0].raw.count = u64::MAX - 63;
+        let mut expected = states;
+        let blocks = core::array::from_fn::<_, 9, _>(|i| [i as u8; 64]);
+        let inputs = blocks.each_ref().map(|b| b.as_slice());
+        update_many(&mut states, &inputs);
+        let mut out = [[0; 16]; 9];
+        finalize_many(&states, &mut out);
+        for i in 0..9 {
+            expected[i].update(inputs[i]);
+            assert_eq!(states[i].bytes_hashed(), expected[i].bytes_hashed());
+            assert_eq!(out[i], expected[i].finalize());
+        }
+        assert_eq!(states[0].bytes_hashed(), 0);
+    }
+
+    #[test]
     fn pick_batch_policy() {
         assert_eq!(pick_batch(3, 8, 1024), 0);
-        assert_eq!(pick_batch(8, 8, 16), 0);
+        assert_eq!(pick_batch(8, 8, 0), 0);
+        assert_eq!(pick_batch(8, 8, 16), 8);
         assert_eq!(pick_batch(4, 8, 32), 0); // small n × short msg: scalar
         assert_eq!(pick_batch(4, 8, 63), 0);
         assert_eq!(pick_batch(4, 8, 64), 4);

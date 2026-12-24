@@ -1,8 +1,8 @@
-//! One-shot platform detection + equal-length kernel selection.
+//! Platform detection and SIMD kernel selection.
 //!
 //! All ISA `cfg` walls live here so `simd/mod.rs` stays a thin scheduler.
 
-use crate::backend;
+use super::Batch;
 
 #[cfg(all(
     feature = "simd",
@@ -142,15 +142,15 @@ pub(crate) fn name() -> &'static str {
     }
 }
 
-/// Hash `n` equal-length messages on the best fitting fused kernel.
-///
-/// `n` may exceed one register width — kernels fuse multiple groups per block.
-pub(crate) fn hash_equal_n(n: usize, inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
-    debug_assert_eq!(inputs.len(), n);
-    debug_assert!(outputs.len() >= n);
-    if n == 0 {
-        return;
-    }
+/// Dispatch a nonempty batch within the detected SIMD capacity.
+pub(super) fn dispatch(batch: Batch<'_>) {
+    let (n, slots) = match &batch {
+        Batch::Hash(inputs, outputs) => (inputs.len(), outputs.len()),
+        Batch::Update(states, inputs) => (inputs.len(), states.len()),
+        Batch::Finalize(states, outputs) => (states.len(), outputs.len()),
+    };
+    debug_assert_eq!(n, slots);
+    debug_assert!(n > 0 && n <= lanes() * super::MAX_GROUPS);
 
     #[cfg(all(
         feature = "simd",
@@ -160,9 +160,9 @@ pub(crate) fn hash_equal_n(n: usize, inputs: &[&[u8]], outputs: &mut [[u8; 16]])
     ))]
     {
         if n >= 5 {
-            neon8::hash_equal(inputs, outputs);
+            neon8::process(batch);
         } else {
-            neon::hash_equal(inputs, outputs);
+            neon::process(batch);
         }
         return;
     }
@@ -177,31 +177,21 @@ pub(crate) fn hash_equal_n(n: usize, inputs: &[&[u8]], outputs: &mut [[u8; 16]])
         // n ≤ 8 → AVX2 (8-lane transpose gather).
         // n > 8 + AVX-512 → ZMM fused (16-lane groups).
         // n > 8 + AVX2 only → AVX2 fused multi-group.
-        if n <= 8 && x86_has_avx2() {
-            // SAFETY: AVX2 probed.
-            unsafe { avx2::hash_equal(inputs, outputs) };
-        } else if x86_has_avx512() {
+        if n > 8 && x86_has_avx512() {
             // SAFETY: AVX-512F + AVX2 probed on this path.
-            unsafe { avx512::hash_equal(inputs, outputs) };
+            unsafe { avx512::process(batch) };
         } else if x86_has_avx2() {
             // SAFETY: AVX2 probed.
-            unsafe { avx2::hash_equal(inputs, outputs) };
+            unsafe { avx2::process(batch) };
         } else {
-            sequential(n, inputs, outputs);
+            unreachable!("SIMD scheduler requires AVX2");
         }
         return;
     }
 
     #[allow(unreachable_code)]
     {
-        sequential(n, inputs, outputs);
-    }
-}
-
-#[inline]
-fn sequential(n: usize, inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
-    for i in 0..n {
-        outputs[i] = backend::hash(inputs[i]);
+        unreachable!("SIMD scheduler requires an active ISA");
     }
 }
 

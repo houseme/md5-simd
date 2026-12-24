@@ -1,4 +1,4 @@
-//! Batch hashing and scalar incremental multi-stream operations.
+//! Batch hashing and incremental multi-stream operations.
 //!
 //! MD5 is for legacy interoperability and non-adversarial checksums only.
 
@@ -52,6 +52,7 @@ impl Md5Engine {
     /// Hash independent messages into `outputs`.
     ///
     /// Contiguous equal-length runs may use SIMD when enabled and available.
+    /// Lengths 1–55 can share a run because each needs one padded block.
     /// Other inputs use the active single-stream backend. Order is preserved;
     /// extra output slots are left unchanged. No allocation or thread spawning.
     ///
@@ -103,19 +104,17 @@ impl Md5Engine {
         backend::hash(input)
     }
 
-    /// Increment several independent streams through the scalar backend.
+    /// Append one input per stream. Aligned runs of complete blocks can use SIMD.
     ///
     /// # Panics
     /// Panics if `states.len() != inputs.len()`.
     #[inline]
     pub fn update_many(self, states: &mut [Md5State], inputs: &[&[u8]]) {
         assert_eq!(states.len(), inputs.len());
-        for (state, input) in states.iter_mut().zip(inputs.iter()) {
-            state.update(input);
-        }
+        simd::update_many(states, inputs);
     }
 
-    /// Snapshot-finalize several streams sequentially (states are not consumed).
+    /// Snapshot several streams without consuming them or changing spare outputs.
     ///
     /// # Panics
     /// Panics if `outputs.len() < states.len()`.
@@ -127,9 +126,7 @@ impl Md5Engine {
             outputs.len(),
             states.len()
         );
-        for (state, output) in states.iter().zip(outputs.iter_mut()) {
-            *output = state.finalize();
-        }
+        simd::finalize_many(states, outputs);
     }
 
     /// Streaming hasher on the active backend.

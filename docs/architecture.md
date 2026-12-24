@@ -15,7 +15,7 @@ one-shot -- complete input blocks ------------+
                                               |
                                     build_final_blocks
 
-Md5Engine::hash_many -- contiguous equal-length runs
+Md5Engine::hash_many -- contiguous compatible runs
                        |
                        +-- scalar / optional pair fallback
                        +-- platform selection -- hash_equal_wide<ISA>
@@ -61,8 +61,10 @@ aarch64 `opt` (`single_aarch`, adapted from fast-md5), then portable Rust.
 The batch scheduler calls that backend for fallback messages. Feature `simd`
 does not enter this single-stream decision.
 
-`hash_many_dispatch` validates output capacity and groups adjacent equal-length
-inputs without allocation or reordering. The `std`-only `Md5Engine::hash_many_grouped`
+`hash_many_dispatch` validates output capacity and groups adjacent inputs
+without allocation or reordering. The run key is the byte length, with 1–55
+mapped to one class. These messages need no full input blocks and exactly one
+padding block. Each lane encodes its own byte count. The `std`-only `Md5Engine::hash_many_grouped`
 entry point delegates to `simd::grouped`, which sorts one temporary index vector
 by length, gathers bounded batches, and scatters results back to original order.
 Both entry points detect the SIMD width before scheduling and use the same
@@ -70,7 +72,7 @@ Both entry points detect the SIMD width before scheduling and use the same
 not re-enter the public dispatcher or repeat equal-length detection. The group
 limit and crossover policy remain private to the SIMD module.
 
-Grouping skips sorting when SIMD is unavailable, messages are too short, or
+Grouping skips sorting when SIMD is unavailable, runs are too small to combine, or
 adjacent runs already cover the useful batches. The allocation-free preflight
 stops once regrouping could help; sorted runs are then processed in one pass.
 The preflight accounts for scalar remainders after complete maximum-size batches,
@@ -109,9 +111,20 @@ write beyond its corresponding output slot.
 
 ## API limits
 
-`hash_many` is one-shot SIMD. `update_many` and `finalize_many` are scalar loops
-over `Md5State`; neither batches incremental compression. The experimental pair
-path stays disabled by default and does not replace the SIMD kernel.
+`Batch` distinguishes one-shot output, mutable updates and read-only snapshots.
+All three enter the same ISA adapters and `hash_equal_wide`. For eight or more
+adjacent streams with empty buffers and the same positive full-block count,
+`update_many` packs their chaining words, compresses the common block range
+and writes back only active lanes. Counts advance modulo 2^64. Each leftover
+slice goes through the state’s normal update path. Buffered streams and small
+runs use that path for the entire input.
+
+`finalize_many` groups adjacent states by buffered length. It packs copies of
+the chaining words and writes digests directly to the matching output range.
+When all lanes are block-aligned with the same count, a single call to
+`build_final_blocks` supplies a shared padding block. Different total counts
+or nonempty tails use per-lane framing. Both incremental paths use bounded
+stack storage. The experimental pair path stays disabled by default.
 
 The native `zeroize` method is best-effort clearing, not a cryptographic secret
 storage guarantee. `Md5State` remains `Copy`, and Digest owns an external buffer.

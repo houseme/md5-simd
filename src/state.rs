@@ -9,7 +9,7 @@ use crate::core::Raw;
 /// more data afterwards.
 #[derive(Clone, Copy, Debug)]
 pub struct Md5State {
-    raw: Raw,
+    pub(crate) raw: Raw,
 }
 
 impl Default for Md5State {

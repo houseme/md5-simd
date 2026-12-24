@@ -132,6 +132,12 @@ impl Wide for Avx512 {
     }
 
     #[inline(always)]
+    fn from_lanes(words: &[u32; super::wide::MAX_LANES]) -> Self::V {
+        // SAFETY: the array covers every lane and dispatch selected this ISA.
+        unsafe { _mm512_loadu_si512(words.as_ptr().cast()) }
+    }
+
+    #[inline(always)]
     fn to_lanes(v: Self::V, out: &mut [u32]) {
         debug_assert!(out.len() >= LANES);
         unsafe { _mm512_storeu_si512(out.as_mut_ptr().cast::<__m512i>(), v) }
@@ -143,13 +149,13 @@ impl Wide for Avx512 {
     }
 }
 
-/// Equal-length fused batch (any `n`, groups of 16).
+/// Process one bounded batch.
 ///
 /// # Safety
 /// CPU must support AVX-512F and AVX2 (transpose helpers).
 #[target_feature(enable = "avx512f")]
 #[target_feature(enable = "avx2")]
 #[inline]
-pub unsafe fn hash_equal(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
-    super::wide::hash_equal_wide::<Avx512>(inputs, outputs);
+pub unsafe fn process(batch: super::Batch<'_>) {
+    super::wide::hash_equal_wide::<Avx512>(batch);
 }

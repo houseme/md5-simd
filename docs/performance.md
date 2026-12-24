@@ -1,7 +1,102 @@
 # Performance evidence
 
 Performance depends on the CPU, compiler, message size, and batch shape.
-Ratios below use **baseline time / candidate time**; a value above 1 means faster.
+Ratios below use **baseline time / candidate time**. A value above 1 means faster.
+
+## Incremental and short-message SIMD on Spot instances (2026-12-24)
+
+The goal was a 2× improvement over `abb6e84` across a 22-workload suite.
+The strongest gains came from running independent streams together. One-shot
+and streaming checks of a single large message still follow the same chain
+of dependent MD5 blocks.
+
+ARM passed both stability limits for all 22 workloads. The equal-weight
+geometric mean was **1.543×**, with 10 workloads at or above 2×. On x86_64,
+20 workloads passed, including eight at or above 2×. The other two remained
+unstable, so there is no full-suite x86_64 ratio. None of the 42 stable
+results exceeded the 3% latency regression limit. The largest stable slowdown
+was 2.8% on ARM for the 32-message 64/128 B grouped workload.
+
+| Workload | x86_64 | aarch64 |
+| --- | ---: | ---: |
+| One-shot 1 MiB | 1.000× | 1.001× |
+| Streaming 1 MiB, 4 KiB chunks | 1.009× | 1.000× |
+| Batch of 8 × 16 B | unstable | 2.401× |
+| Batch of 16 × 16 B | 3.996× | 2.479× |
+| Grouped, 32 alternating 8/16 B | 4.381× | 2.558× |
+| 8 streams, four 4 KiB chunks each | 5.631× | 2.841× |
+| 16 streams, four 4 KiB chunks each | 9.291× | 2.845× |
+| 32 streams, four 4 KiB chunks each | 8.325× | 3.023× |
+| 16 streams, four 64 KiB chunks each | unstable | 2.840× |
+| Snapshot of 16 × 4 KiB | 6.618× | 2.598× |
+
+The [round-level data](validation/2026-12-24-spot-abba.json) include the
+initial screen, both final runs and the extended x86_64 measurements. The
+initial screen increased the latency of the 32 × 55 B ARM batch by 4.1%.
+The final version sizes scratch space to the target and reuses the existing
+gather adapter's pointer replication for identical padding. That workload
+then measured 1.005× on ARM.
+
+### Method
+
+Both Alibaba Cloud Shanghai Spot instances had one vCPU. The x86_64
+`ecs.t5-lc2m1.nano` had 512 MiB of RAM and a Xeon Platinum 8163 with AVX2
+and AVX-512F. The aarch64 `ecs.c8y.small` had 2 GiB of RAM and a Neoverse N2
+with NEON. These are virtual machines with no guarantee of physical core
+exclusivity. The x86_64 instance used standard CPU credit mode. All observed
+one-minute credit minima remained positive.
+
+Both revisions used the same benchmark source, lockfile, default features,
+Rust 1.100.1, thin LTO, one codegen unit and generic Linux musl targets.
+Only the benchmark registration and source were added to the baseline.
+The binaries ran natively on CPU 0 after a 30-second window with at least
+90% idle CPU time. Each binary passed the RustCrypto checks before timing.
+SHA-256 checks verified the executables before and after each run. No builds
+ran on the measurement hosts.
+
+Each workload ran A1, B1, B2, A2 on one machine. Each invocation doubled its
+iteration count until a sample took at least 10 ms. Each of three rounds
+then warmed up for one sample and recorded the median of 21 samples in ns per
+operation. The cell value is the median of the round medians. The initial
+and final campaigns used 150 ms between invocations. For the 18 unstable
+x86_64 workloads, the extended run collected three consecutive invocations
+per cell with no pause, giving nine round medians per cell on the same host.
+The five remaining unstable workloads received one final run with seven
+consecutive invocations per cell (21 round medians). No threshold changed.
+
+Both `abs(A2 / A1 - 1)` and `abs(B2 / B1 - 1)` must be at most 3%. A failed
+cell has no attributed ratio. Stable ratios are `(A1 + A2) / (B1 + B2)`.
+The regression limit is a 3% increase in latency. Extended measurements only
+replace unstable cells. A suite-wide geometric mean weights the workloads
+equally and requires every workload to pass both stability checks.
+
+### Reproduction
+
+Build each revision in its own directory with identical copies of
+`benches/native.rs` and the corresponding manifest entry. Keep each executable
+under a separate name on the matching Linux host.
+
+```bash
+for arch in x86_64 aarch64; do
+  CARGO_PROFILE_RELEASE_STRIP=symbols cargo +stable portable build \
+    --target "$arch-unknown-linux-musl" --release --locked --bench native
+done
+
+# On each native host, with A and B copied from the two builds
+for exe in A B; do taskset -c 0 "./$exe" check; done
+for exe in A B B A; do
+  taskset -c 0 "./$exe" multi-16-4096
+  sleep 0.15
+done
+```
+
+Workload IDs encode operation, lane count and input bytes. `one` hashes once.
+`stream` and `digest` use 4 KiB chunks through the native and Digest APIs.
+`batch` hashes equal lengths. `group` alternates the specified length and
+twice that length. `multi` initializes states, performs four updates per lane
+and snapshots all lanes. `snapshot` times only the non-consuming finalization
+of preloaded states. Each call observes every output. The suite measures
+library CPU costs, with no application I/O or multithreading.
 
 ## Scalar-tail scheduling review (2026-11-07)
 
@@ -49,8 +144,8 @@ source snapshots, logs, and the monitored runner are retained under
 
 Defaults are `std,opt,digest,simd`. x86_64 single streams use scalar assembly;
 little-endian aarch64 single streams use the `opt` `single-aarch` kernel
-(fast-md5-adapted). Eligible adjacent equal-length runs use SIMD in
-`hash_many`. Incremental multi-stream helpers remain scalar.
+(fast-md5-adapted). Eligible adjacent runs use SIMD in `hash_many`. Incremental operations
+can batch streams with compatible buffers and block counts.
 
 ## Refactor validation (2026-09-19)
 
@@ -520,9 +615,9 @@ curated cell and round medians are in
 Further single-message candidates must beat this same-source before/after gate;
 batch throughput gains cannot be substituted for that evidence.
 
-## Remaining limits
+## Remaining limits of the September runs
 
-- No current native x86_64/AVX2/AVX-512 performance measurement is claimed.
+- For later native x86_64 measurements see the December Spot results above.
 - Rosetta execution can check scalar x86 correctness, but does not establish
   native performance or exercise SIMD when runtime detection reports `none`.
 - No universal crossover is established for 32-byte messages, partial vectors,

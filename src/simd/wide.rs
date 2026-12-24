@@ -3,7 +3,7 @@
 //! ```text
 //! Wide trait      ISA vector ops + gather_block (hardware transpose when available)
 //! compress_wide   unrolled 64-step (consts::{K,S,MSG,DEST})
-//! hash_equal_wide fused equal-length groups (n may exceed LANES)
+//! hash_equal_wide fused batches with compatible block counts
 //! ```
 //!
 //! Fused groups: each block index gathers active groups, then compresses them.
@@ -14,12 +14,13 @@
 
 #![allow(clippy::needless_range_loop)]
 
-use super::MAX_GROUPS;
+use super::{Batch, MAX_GROUPS};
+use crate::Md5State;
 use crate::consts::{DEST, K, MSG, S, STATE_INIT};
 use crate::frame::build_final_blocks;
 
-/// Max lanes in one SIMD register.
-pub(crate) const MAX_LANES: usize = 16;
+/// Scratch space for the widest adapter on this target.
+pub(crate) const MAX_LANES: usize = super::platform::COMPILE_MAX;
 
 /// Architecture-specific u32 vector ops + block gather.
 pub(crate) trait Wide {
@@ -34,6 +35,7 @@ pub(crate) trait Wide {
     fn or(a: Self::V, b: Self::V) -> Self::V;
     fn not(a: Self::V) -> Self::V;
     fn rotl(a: Self::V, r: u32) -> Self::V;
+    fn from_lanes(words: &[u32; MAX_LANES]) -> Self::V;
     fn to_lanes(v: Self::V, out: &mut [u32]);
 
     /// Gather one 64-byte block from each of `n` pointers (`1..=LANES`).
@@ -162,17 +164,17 @@ fn iv_state<W: Wide>() -> [W::V; 4] {
 }
 
 #[inline(always)]
-fn store_digests<W: Wide>(state: &[W::V; 4], lo: usize, n: usize, outputs: &mut [[u8; 16]]) {
+fn store_digests<W: Wide>(state: &[W::V; 4], outputs: &mut [[u8; 16]]) {
     let mut words = [[0u32; MAX_LANES]; 4];
     for w in 0..4 {
         W::to_lanes(state[w], &mut words[w][..W::LANES]);
     }
-    for lane in 0..n {
+    for lane in 0..outputs.len() {
         let mut out = [0u8; 16];
         for w in 0..4 {
             out[w * 4..w * 4 + 4].copy_from_slice(&words[w][lane].to_le_bytes());
         }
-        outputs[lo + lane] = out;
+        outputs[lane] = out;
     }
 }
 
@@ -308,25 +310,13 @@ const fn prefer_group_interleave() -> bool {
     cfg!(all(target_arch = "aarch64", target_endian = "little"))
 }
 
-/// Fused equal-length multi-buffer hash (`n` may exceed `W::LANES`).
-///
-/// `#[inline(always)]` is load-bearing on x86: `#[target_feature]` entries must
-/// absorb this body or AVX codegen degrades.
+/// Keep the full-block loop inside the selected target-feature entry on x86.
 #[inline(always)]
-pub(crate) fn hash_equal_wide<W: Wide>(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
+fn compress_full<W: Wide>(states: &mut [[W::V; 4]; MAX_GROUPS], inputs: &[&[u8]], nfull: usize) {
     let n = inputs.len();
-    debug_assert!(n >= 1);
-    debug_assert!(outputs.len() >= n);
-    debug_assert!(inputs.iter().all(|s| s.len() == inputs[0].len()));
-
     let lanes = W::LANES;
     let ngroups = n.div_ceil(lanes);
-    debug_assert!(ngroups <= MAX_GROUPS, "n={n} lanes={lanes}");
-
-    let len = inputs[0].len();
-    let nfull = len / 64;
-    let mut states = [iv_state::<W>(); MAX_GROUPS];
-
+    debug_assert!(inputs.iter().all(|input| input.len() / 64 == nfull));
     if nfull > 0 {
         if ngroups == 1 {
             // Single-group tight loop.
@@ -354,9 +344,9 @@ pub(crate) fn hash_equal_wide<W: Wide>(inputs: &[&[u8]], outputs: &mut [[u8; 16]
                     None
                 };
                 match ngroups {
-                    2 => compress_groups_interleaved::<W, 2>(&mut states, &cur),
-                    3 => compress_groups_interleaved::<W, 3>(&mut states, &cur),
-                    4 => compress_groups_interleaved::<W, 4>(&mut states, &cur),
+                    2 => compress_groups_interleaved::<W, 2>(states, &cur),
+                    3 => compress_groups_interleaved::<W, 3>(states, &cur),
+                    4 => compress_groups_interleaved::<W, 4>(states, &cur),
                     _ => unreachable!("group count exceeds MAX_GROUPS"),
                 }
                 match next {
@@ -376,26 +366,103 @@ pub(crate) fn hash_equal_wide<W: Wide>(inputs: &[&[u8]], outputs: &mut [[u8; 16]
             }
         }
     }
+}
 
-    for g in 0..ngroups {
-        let lo = g * lanes;
-        let hi = (lo + lanes).min(n);
-        let gn = hi - lo;
-        let mut pad = [[[0u8; 64]; 2]; MAX_LANES];
-        let mut used = [1usize; MAX_LANES];
-        for (lane, src) in (lo..hi).enumerate() {
-            let rem = &inputs[src][len - (len % 64)..];
-            used[lane] = build_final_blocks(len as u64, rem, &mut pad[lane]);
+#[inline(always)]
+fn load_states<W: Wide>(streams: &[Md5State]) -> [W::V; 4] {
+    core::array::from_fn(|w| {
+        let mut words = [0; MAX_LANES];
+        for (word, stream) in words.iter_mut().zip(streams) {
+            *word = stream.raw.state[w];
         }
-        for pi in 0..used[0] {
-            let mut ptrs = [core::ptr::null(); MAX_LANES];
-            for i in 0..gn {
-                ptrs[i] = pad[i][pi].as_ptr();
+        W::from_lanes(&words)
+    })
+}
+
+/// All lanes need the same number of padding blocks, each with its own length.
+#[inline(always)]
+fn finish_group<'a, W: Wide>(
+    state: &mut [W::V; 4],
+    outputs: &mut [[u8; 16]],
+    tail: impl Fn(usize) -> (u64, &'a [u8]),
+) {
+    let n = outputs.len();
+    let mut pad = [[[0u8; 64]; 2]; MAX_LANES];
+    let (count, rem) = tail(0);
+    // The adapters repeat the last pointer. One block suffices when every
+    // lane starts padding at a block boundary with the same byte count.
+    let distinct = if rem.is_empty() && (1..n).all(|i| tail(i).0 == count) {
+        1
+    } else {
+        n
+    };
+    let used = build_final_blocks(count, rem, &mut pad[0]);
+    for i in 1..distinct {
+        let (count, rem) = tail(i);
+        let blocks = build_final_blocks(count, rem, &mut pad[i]);
+        debug_assert_eq!(blocks, used);
+    }
+    for pi in 0..used {
+        let mut ptrs = [core::ptr::null(); MAX_LANES];
+        for i in 0..distinct {
+            ptrs[i] = pad[i][pi].as_ptr();
+        }
+        // SAFETY: each of the 1..=LANES pointers addresses a complete local block.
+        let m = unsafe { W::gather_block(&ptrs, distinct) };
+        compress_wide::<W>(state, &m);
+    }
+    store_digests::<W>(state, outputs);
+}
+
+/// Shared kernel for full messages, unbuffered updates and snapshot finalization.
+#[inline(always)]
+pub(super) fn hash_equal_wide<W: Wide>(batch: Batch<'_>) {
+    let lanes = W::LANES;
+    match batch {
+        Batch::Hash(inputs, outputs) => {
+            let len = inputs[0].len();
+            let full = len / 64;
+            let mut states = [iv_state::<W>(); MAX_GROUPS];
+            compress_full::<W>(&mut states, inputs, full);
+            for (g, out) in outputs.chunks_mut(lanes).enumerate() {
+                finish_group::<W>(&mut states[g], out, |i| {
+                    let input = inputs[g * lanes + i];
+                    (input.len() as u64, &input[full * 64..])
+                });
             }
-            // SAFETY: each active pointer addresses a complete local padding block.
-            let m = unsafe { W::gather_block(&ptrs, gn) };
-            compress_wide::<W>(&mut states[g], &m);
         }
-        store_digests::<W>(&states[g], lo, gn, outputs);
+        Batch::Update(streams, inputs) => {
+            let full = inputs[0].len() / 64;
+            let mut states = [iv_state::<W>(); MAX_GROUPS];
+            for (g, group) in streams.chunks(lanes).enumerate() {
+                states[g] = load_states::<W>(group);
+            }
+            compress_full::<W>(&mut states, inputs, full);
+            for (g, group) in streams.chunks_mut(lanes).enumerate() {
+                for w in 0..4 {
+                    let mut words = [0; MAX_LANES];
+                    W::to_lanes(states[g][w], &mut words[..lanes]);
+                    for (stream, word) in group.iter_mut().zip(words) {
+                        stream.raw.state[w] = word;
+                    }
+                }
+            }
+            let bytes = full * 64;
+            for (stream, input) in streams.iter_mut().zip(inputs) {
+                stream.raw.count = stream.raw.count.wrapping_add(bytes as u64);
+                if input.len() > bytes {
+                    stream.update(&input[bytes..]);
+                }
+            }
+        }
+        Batch::Finalize(streams, outputs) => {
+            for (group, out) in streams.chunks(lanes).zip(outputs.chunks_mut(lanes)) {
+                let mut state = load_states::<W>(group);
+                finish_group::<W>(&mut state, out, |i| {
+                    let raw = &group[i].raw;
+                    (raw.count, &raw.buf[..raw.buf_len as usize])
+                });
+            }
+        }
     }
 }

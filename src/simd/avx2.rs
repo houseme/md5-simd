@@ -1,6 +1,6 @@
 //! AVX2 8-lane `Wide` + hardware 8×8 u32 transpose gather.
 //!
-//! Clean-room; RFC 1321 schedule. `#[target_feature]` lives on `hash_equal*`.
+//! Clean-room; RFC 1321 schedule. `#[target_feature]` lives on `process`.
 
 use super::wide::Wide;
 use core::arch::x86_64::*;
@@ -155,6 +155,12 @@ impl Wide for Avx2 {
     }
 
     #[inline(always)]
+    fn from_lanes(words: &[u32; super::wide::MAX_LANES]) -> Self::V {
+        // SAFETY: the array covers every lane and dispatch selected this ISA.
+        unsafe { _mm256_loadu_si256(words.as_ptr().cast()) }
+    }
+
+    #[inline(always)]
     fn to_lanes(v: Self::V, out: &mut [u32]) {
         debug_assert!(out.len() >= LANES);
         unsafe { _mm256_storeu_si256(out.as_mut_ptr().cast::<__m256i>(), v) }
@@ -166,12 +172,12 @@ impl Wide for Avx2 {
     }
 }
 
-/// Equal-length fused batch (any `n`, groups of 8).
+/// Process one bounded batch.
 ///
 /// # Safety
 /// CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 #[inline]
-pub unsafe fn hash_equal(inputs: &[&[u8]], outputs: &mut [[u8; 16]]) {
-    super::wide::hash_equal_wide::<Avx2>(inputs, outputs);
+pub unsafe fn process(batch: super::Batch<'_>) {
+    super::wide::hash_equal_wide::<Avx2>(batch);
 }

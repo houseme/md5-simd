@@ -118,17 +118,19 @@ Md5Engine::new().hash_many(&inputs, &mut outputs);
 assert!(outputs.iter().all(|out| *out == digest(&messages[0])));
 ```
 
-`hash_many` preserves input order and processes contiguous equal-length runs.
-Runs with at least four messages of at least 32 bytes can use SIMD; small runs,
-short messages, and unsupported targets use the active single-stream backend.
+`hash_many` preserves input order. Four or more adjacent messages of equal
+length can use SIMD from 64 bytes up. For shorter inputs the threshold is
+eight messages. Lengths 1–55 can share a run because every message fits in a
+single padded block. Lengths 56–63 require equal sizes within a run. Empty
+messages use the constant digest. Smaller runs use the single-stream backend.
 Inputs need no special alignment. The caller supplies output storage, and the
 byte batch API performs no heap allocation or thread spawning.
 
 When an object scheduler has non-adjacent equal-size messages, the `std`
 feature also provides `Md5Engine::hash_many_grouped`. It sorts internal indices
-by message length, runs the same SIMD dispatcher, and scatters digests back to
-the original order. This method allocates temporary indices and digest storage;
-use it only when the expected SIMD work outweighs that scheduling cost.
+by compatible length, runs the same SIMD dispatcher, and scatters digests back to
+the original order. This method can allocate temporary indices and uses stack scratch space.
+Use it when the expected SIMD work outweighs that scheduling cost.
 
 | Target | Batch selection with `simd` |
 | --- | --- |
@@ -143,9 +145,14 @@ process up to four vector groups per kernel call. `runtime_lanes()` and
 or fall back. SIMD accelerates independent messages, not one message's sequential
 MD5 chain.
 
-`Md5State` is a copyable incremental state. `Md5Engine::update_many` and
-`finalize_many` loop over independent scalar states; they are **not** incremental
-SIMD APIs. `Md5State::finalize()` is a non-consuming snapshot.
+`Md5State` is a copyable incremental state. For best throughput, pass at least
+eight adjacent streams to `Md5Engine::update_many` with equal-sized chunks
+that are multiples of 64 bytes. SIMD can process the complete blocks when
+each state starts with an empty buffer and each input has the same nonzero
+number of complete blocks. Each stream retains its own trailing bytes.
+`finalize_many` can batch eight or more adjacent streams with equal tail
+sizes. Both `finalize_many` and `Md5State::finalize()` preserve the streams
+for further updates. All other shapes support scalar fallback.
 
 ### Measured AArch64 batch results
 
